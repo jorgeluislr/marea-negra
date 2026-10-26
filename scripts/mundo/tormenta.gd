@@ -57,12 +57,11 @@ func _ready() -> void:
 
 
 func _unhandled_input(evento: InputEvent) -> void:
-	var t := evento as InputEventKey
-	if t == null or not t.pressed or t.echo:
-		return
-	if t.physical_keycode >= KEY_1 and t.physical_keycode <= KEY_4:
-		_poner(t.physical_keycode - KEY_1)
-	elif t.physical_keycode == KEY_5:
+	for i in 4:
+		if Controles.pulsado(evento, StringName("depuracion_tormenta_%d" % (i + 1))):
+			_poner(i)
+			return
+	if Controles.pulsado(evento, &"depuracion_congelar"):
 		_congelado = not _congelado
 		Engine.time_scale = 0.0 if _congelado else 1.0
 

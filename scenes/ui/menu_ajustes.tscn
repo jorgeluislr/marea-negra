@@ -1,9 +1,10 @@
 [gd_scene format=3]
 
 [ext_resource type="Script" path="res://scripts/ui/menu_ajustes.gd" id="1"]
+[ext_resource type="Script" path="res://scripts/ui/menu_controles.gd" id="2"]
 
 [node name="MenuAjustes" type="PanelContainer"]
-custom_minimum_size = Vector2(440, 0)
+custom_minimum_size = Vector2(880, 0)
 script = ExtResource("1")
 
 [node name="Lista" type="VBoxContainer" parent="."]
@@ -19,52 +20,269 @@ horizontal_alignment = 1
 [node name="Separador" type="HSeparator" parent="Lista"]
 layout_mode = 2
 
+; La lista de secciones: cada botón abre su página y esconde la lista. Volver o Esc vuelven de la
+; página a la lista, y de la lista cierran (25-10-2026, a petición del usuario; antes era un solo
+; panel a dos columnas).
+[node name="Secciones" type="VBoxContainer" parent="Lista"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="IrJuego" type="Button" parent="Lista/Secciones"]
+layout_mode = 2
+text = "Juego"
+
+[node name="IrSonido" type="Button" parent="Lista/Secciones"]
+layout_mode = 2
+text = "Sonido"
+
+[node name="IrPantalla" type="Button" parent="Lista/Secciones"]
+layout_mode = 2
+text = "Pantalla"
+
+[node name="IrGraficos" type="Button" parent="Lista/Secciones"]
+layout_mode = 2
+text = "Gráficos"
+
+[node name="IrControles" type="Button" parent="Lista/Secciones"]
+layout_mode = 2
+text = "Controles"
+
+[node name="Paginas" type="VBoxContainer" parent="Lista"]
+unique_name_in_owner = true
+layout_mode = 2
+
+[node name="PaginaJuego" type="VBoxContainer" parent="Lista/Paginas"]
+visible = false
+layout_mode = 2
+theme_override_constants/separation = 6
+
+[node name="PaginaSonido" type="VBoxContainer" parent="Lista/Paginas"]
+visible = false
+layout_mode = 2
+theme_override_constants/separation = 6
+
+[node name="PaginaPantalla" type="VBoxContainer" parent="Lista/Paginas"]
+visible = false
+layout_mode = 2
+theme_override_constants/separation = 6
+
+[node name="PaginaGraficos" type="VBoxContainer" parent="Lista/Paginas"]
+visible = false
+layout_mode = 2
+theme_override_constants/separation = 6
+
+[node name="PaginaControles" type="VBoxContainer" parent="Lista/Paginas"]
+visible = false
+layout_mode = 2
+theme_override_constants/separation = 6
+script = ExtResource("2")
+
 ; ── Juego ──
-[node name="Seccion1" type="Label" parent="Lista"]
+[node name="Seccion1" type="Label" parent="Lista/Paginas/PaginaJuego"]
 unique_name_in_owner = true
 layout_mode = 2
 text = "JUEGO"
 
-[node name="RotuloDificultad" type="Label" parent="Lista"]
+[node name="RotuloDificultad" type="Label" parent="Lista/Paginas/PaginaJuego"]
 unique_name_in_owner = true
 layout_mode = 2
 text = "Capitanes enemigos"
 
-[node name="Dificultad" type="HBoxContainer" parent="Lista"]
+[node name="Dificultad" type="HBoxContainer" parent="Lista/Paginas/PaginaJuego"]
 layout_mode = 2
 
-[node name="Facil" type="Button" parent="Lista/Dificultad"]
+[node name="Facil" type="Button" parent="Lista/Paginas/PaginaJuego/Dificultad"]
 layout_mode = 2
 size_flags_horizontal = 3
 text = "Fácil"
 
-[node name="Normal" type="Button" parent="Lista/Dificultad"]
+[node name="Normal" type="Button" parent="Lista/Paginas/PaginaJuego/Dificultad"]
 layout_mode = 2
 size_flags_horizontal = 3
 text = "Normal"
 
-[node name="Dificil" type="Button" parent="Lista/Dificultad"]
+[node name="Dificil" type="Button" parent="Lista/Paginas/PaginaJuego/Dificultad"]
 layout_mode = 2
 size_flags_horizontal = 3
 text = "Difícil"
 
 ; ── Sonido ──
-[node name="Seccion2" type="Label" parent="Lista"]
+[node name="Seccion2" type="Label" parent="Lista/Paginas/PaginaSonido"]
 unique_name_in_owner = true
 layout_mode = 2
 text = "SONIDO"
 
-[node name="RotuloMusica" type="Label" parent="Lista"]
+[node name="RotuloMusica" type="Label" parent="Lista/Paginas/PaginaSonido"]
 unique_name_in_owner = true
 layout_mode = 2
 text = "Música"
 
-[node name="Volumen" type="HSlider" parent="Lista"]
+[node name="Volumen" type="HSlider" parent="Lista/Paginas/PaginaSonido"]
 unique_name_in_owner = true
 layout_mode = 2
 max_value = 1.0
 step = 0.05
 value = 1.0
+
+; ── Pantalla: lo que no es del perfil gráfico ──
+[node name="Seccion4" type="Label" parent="Lista/Paginas/PaginaPantalla"]
+unique_name_in_owner = true
+layout_mode = 2
+text = "PANTALLA"
+
+[node name="OpcionesPantalla" type="GridContainer" parent="Lista/Paginas/PaginaPantalla"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_constants/h_separation = 12
+theme_override_constants/v_separation = 4
+columns = 2
+
+[node name="RotuloTopeFps" type="Label" parent="Lista/Paginas/PaginaPantalla/OpcionesPantalla"]
+layout_mode = 2
+size_flags_horizontal = 3
+text = "Imágenes por segundo"
+
+[node name="TopeFps" type="OptionButton" parent="Lista/Paginas/PaginaPantalla/OpcionesPantalla"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+
+[node name="RotuloVsync" type="Label" parent="Lista/Paginas/PaginaPantalla/OpcionesPantalla"]
+layout_mode = 2
+size_flags_horizontal = 3
+text = "Sincronía vertical"
+
+[node name="Vsync" type="CheckButton" parent="Lista/Paginas/PaginaPantalla/OpcionesPantalla"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+
+[node name="RotuloAjusteAutomatico" type="Label" parent="Lista/Paginas/PaginaPantalla/OpcionesPantalla"]
+layout_mode = 2
+size_flags_horizontal = 3
+text = "Bajar solo si va justo"
+
+[node name="AjusteAutomatico" type="CheckButton" parent="Lista/Paginas/PaginaPantalla/OpcionesPantalla"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+
+; ── Gráficos ──
+[node name="Cabecera" type="HBoxContainer" parent="Lista/Paginas/PaginaGraficos"]
+layout_mode = 2
+
+[node name="Seccion3" type="Label" parent="Lista/Paginas/PaginaGraficos/Cabecera"]
+unique_name_in_owner = true
+layout_mode = 2
+text = "GRÁFICOS"
+
+[node name="PerfilActual" type="Label" parent="Lista/Paginas/PaginaGraficos/Cabecera"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+horizontal_alignment = 2
+
+; Las opciones sueltas: rótulo y mando por fila. Los textos de cada lista los pone el script.
+[node name="Perfil" type="HBoxContainer" parent="Lista/Paginas/PaginaGraficos"]
+layout_mode = 2
+
+[node name="PerfilBajo" type="Button" parent="Lista/Paginas/PaginaGraficos/Perfil"]
+layout_mode = 2
+size_flags_horizontal = 3
+text = "Bajo"
+
+[node name="PerfilMedio" type="Button" parent="Lista/Paginas/PaginaGraficos/Perfil"]
+layout_mode = 2
+size_flags_horizontal = 3
+text = "Medio"
+
+[node name="PerfilAlto" type="Button" parent="Lista/Paginas/PaginaGraficos/Perfil"]
+layout_mode = 2
+size_flags_horizontal = 3
+text = "Alto"
+
+[node name="PerfilUltra" type="Button" parent="Lista/Paginas/PaginaGraficos/Perfil"]
+layout_mode = 2
+size_flags_horizontal = 3
+text = "Ultra"
+
+[node name="OpcionesGraficas" type="GridContainer" parent="Lista/Paginas/PaginaGraficos"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_constants/h_separation = 12
+theme_override_constants/v_separation = 4
+columns = 2
+
+[node name="RotuloEscala3D" type="Label" parent="Lista/Paginas/PaginaGraficos/OpcionesGraficas"]
+layout_mode = 2
+size_flags_horizontal = 3
+text = "Resolución 3D"
+
+[node name="Escala3D" type="OptionButton" parent="Lista/Paginas/PaginaGraficos/OpcionesGraficas"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+
+[node name="RotuloSuavizado" type="Label" parent="Lista/Paginas/PaginaGraficos/OpcionesGraficas"]
+layout_mode = 2
+size_flags_horizontal = 3
+text = "Suavizado de bordes"
+
+[node name="Suavizado" type="OptionButton" parent="Lista/Paginas/PaginaGraficos/OpcionesGraficas"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+
+[node name="RotuloSombras" type="Label" parent="Lista/Paginas/PaginaGraficos/OpcionesGraficas"]
+layout_mode = 2
+size_flags_horizontal = 3
+text = "Sombras"
+
+[node name="Sombras" type="OptionButton" parent="Lista/Paginas/PaginaGraficos/OpcionesGraficas"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+
+[node name="RotuloVegetacion" type="Label" parent="Lista/Paginas/PaginaGraficos/OpcionesGraficas"]
+layout_mode = 2
+size_flags_horizontal = 3
+text = "Vegetación"
+
+[node name="Vegetacion" type="OptionButton" parent="Lista/Paginas/PaginaGraficos/OpcionesGraficas"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+
+[node name="RotuloAgua" type="Label" parent="Lista/Paginas/PaginaGraficos/OpcionesGraficas"]
+layout_mode = 2
+size_flags_horizontal = 3
+text = "Agua"
+
+[node name="Agua" type="OptionButton" parent="Lista/Paginas/PaginaGraficos/OpcionesGraficas"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+
+[node name="RotuloReflejos" type="Label" parent="Lista/Paginas/PaginaGraficos/OpcionesGraficas"]
+layout_mode = 2
+size_flags_horizontal = 3
+text = "Reflejos en el agua"
+
+[node name="Reflejos" type="CheckButton" parent="Lista/Paginas/PaginaGraficos/OpcionesGraficas"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+
+[node name="RotuloOclusion" type="Label" parent="Lista/Paginas/PaginaGraficos/OpcionesGraficas"]
+layout_mode = 2
+size_flags_horizontal = 3
+text = "Oclusión ambiental"
+
+[node name="Oclusion" type="CheckButton" parent="Lista/Paginas/PaginaGraficos/OpcionesGraficas"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
 
 [node name="Separador2" type="HSeparator" parent="Lista"]
 layout_mode = 2

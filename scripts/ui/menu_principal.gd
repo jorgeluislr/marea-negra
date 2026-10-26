@@ -3,7 +3,8 @@ extends Control
 ##
 ## Lanza las cinco escenas que hay, abre los ajustes (`menu_ajustes.tscn`: dificultad del capitán
 ## de IA, volumen de la música y los que vengan; los guarda `Ajustes` en `user://ajustes.cfg`) y
-## sale. Volver aquí desde la partida es cosa del menú de pausa (`Partida`).
+## sale. Volver aquí desde la partida es cosa del menú de pausa (`Partida`). «Navegar el Caribe»
+## abre antes sus partidas (`MenuPartidas`: Continuar, Cargar partida, Nueva partida, Volver).
 ##
 ## Detrás va la balandra fondeada en bucle (`PORTADA`, grabada con `tools/grabar_portada.tscn`).
 ## El vídeo no va al repositorio: si falta, queda el fondo liso y el menú funciona igual.
@@ -19,6 +20,8 @@ extends Control
 
 signal escena_pedida(ruta: String)
 signal salir_pedido
+## Desde las partidas de Navegar: "" = partida nueva; si no, la ranura que se carga.
+signal partida_pedida(ranura: String)
 
 ## Cada botón y la escena que abre.
 const ESCENAS := {
@@ -56,13 +59,19 @@ var cambiar_escena := true
 @onready var _fondo: VideoStreamPlayer = %Fondo
 var _intro: Control
 var _tween: Tween
+var _partidas: MenuPartidas
 
 
 func _ready() -> void:
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	_estilo()
 	for nombre in ESCENAS:
-		(find_child(nombre) as Button).pressed.connect(_abrir.bind(ESCENAS[nombre]))
+		if nombre != "Navegar":
+			(find_child(nombre) as Button).pressed.connect(_abrir.bind(ESCENAS[nombre]))
+	_montar_partidas()
+	%Navegar.pressed.connect(func():
+		%Panel.hide()
+		_partidas.abrir("navegar"))
 	%Salir.pressed.connect(_salir)
 	%Ajustes.pressed.connect(_ajustes)
 	%MenuAjustes.cerrado.connect(func():
@@ -175,7 +184,8 @@ func _terminar_intro() -> void:
 
 
 func _unhandled_input(evento: InputEvent) -> void:
-	if _intro != null and evento is InputEventKey and evento.pressed:
+	if _intro != null and evento.is_pressed() and (evento is InputEventKey
+			or evento is InputEventJoypadButton):
 		_terminar_intro()
 		get_viewport().set_input_as_handled()
 
@@ -189,6 +199,34 @@ func _abrir(ruta: String) -> void:
 	escena_pedida.emit(ruta)
 	if cambiar_escena:
 		Partida.abrir(ruta)
+
+
+## «Navegar el Caribe» no abre la escena: abre sus partidas (Continuar, Cargar partida, Nueva
+## partida, Volver), que piden a `Partida` la nueva o la cargada. Con `cambiar_escena` a false solo
+## avisan, con `escena_pedida` y `partida_pedida`.
+func _montar_partidas() -> void:
+	_partidas = MenuPartidas.new()
+	_partidas.name = "MenuPartidas"
+	_partidas.hide()
+	_partidas.set_anchors_preset(Control.PRESET_CENTER_LEFT)
+	_partidas.offset_left = 64.0
+	_partidas.offset_right = 504.0
+	_partidas.grow_vertical = Control.GROW_DIRECTION_BOTH
+	add_child(_partidas)
+	move_child(_partidas, %MenuAjustes.get_index())
+	_partidas.cerrado.connect(func():
+		%Panel.show()
+		%Navegar.grab_focus())
+	_partidas.nueva_pedida.connect(func():
+		partida_pedida.emit("")
+		escena_pedida.emit(ESCENAS["Navegar"])
+		if cambiar_escena:
+			Partida.nueva_partida())
+	_partidas.carga_pedida.connect(func(r: String):
+		partida_pedida.emit(r)
+		escena_pedida.emit(ESCENAS["Navegar"])
+		if cambiar_escena:
+			Partida.cargar(r))
 
 
 func _salir() -> void:

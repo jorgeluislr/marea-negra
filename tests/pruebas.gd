@@ -21,6 +21,11 @@ extends Node
 ## está y no compila nada que lo use. Un test por paquete, en el orden en que se apoyan.
 
 func _ready() -> void:
+	# Los gráficos de fábrica (perfil alto, sin ajuste a la marcha) y sin leer ni escribir el
+	# `ajustes.cfg` del jugador: las pruebas miden el mundo tal como está en sus recursos.
+	Ajustes.ruta = "user://ajustes_pruebas.cfg"
+	if Ajustes.has_method("de_fabrica"):
+		Ajustes.call("de_fabrica")
 	_correr()
 
 
@@ -53,8 +58,14 @@ func _correr() -> void:
 		await TravesiaTest.correr(m, arbol)
 	if m.quiere_paquete("municion"):
 		await MunicionTest.correr(m, arbol)
+	if m.quiere_paquete("controles"):
+		await ControlesTest.correr(m, arbol)
 	if m.quiere_paquete("menu"):
 		await MenuTest.correr(m, arbol)
+	if m.quiere_paquete("guardado"):
+		await GuardadoTest.correr(m, arbol)
+	if m.quiere_paquete("graficos"):
+		await GraficosTest.correr(m, arbol)
 	# El último: monta su propio mundo a 50 km y suelta el de la batería.
 	if m.quiere_paquete("origen", false):
 		await OrigenTest.correr(m, arbol)

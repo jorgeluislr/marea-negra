@@ -13,6 +13,7 @@ extends Camera3D
 @export var distancia_max := 80.0
 @export var zoom_paso := 1.5
 @export var sensibilidad := 0.007     # radianes por píxel de ratón
+@export var velocidad_stick := 2.2    # radianes por segundo con el stick derecho a fondo
 @export var pitch_min := -1.2         # límite inferior de inclinación (rad)
 @export var pitch_max := 1.45         # límite superior (casi cenital)
 @export var altura_min_agua := 0.8    # altura mínima de la cámara sobre el mar (y=0)
@@ -127,22 +128,45 @@ func _reclamar_visor() -> void:
 	current = true
 
 
+## Sección `camara` de `Controles`: con el ratón se gira sosteniendo el botón derecho y se acerca
+## con la rueda; con el mando gira el stick derecho y acerca la cruceta. En batalla el stick y la
+## cruceta son de los cañones, así que el stick solo gira con LT sostenido y la cruceta no acerca.
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton:
 		if event.button_index == MOUSE_BUTTON_RIGHT:
 			_arrastrando = event.pressed
-		elif event.button_index == MOUSE_BUTTON_WHEEL_UP and event.pressed:
-			_distancia = clampf(_distancia - zoom_paso, distancia_min, distancia_max)
-		elif event.button_index == MOUSE_BUTTON_WHEEL_DOWN and event.pressed:
-			_distancia = clampf(_distancia + zoom_paso, distancia_min, distancia_max)
+	if event is InputEventJoypadButton and _en_batalla():
+		return
+	if Controles.pulsado(event, &"camara_acercar"):
+		_distancia = clampf(_distancia - zoom_paso, distancia_min, distancia_max)
+	elif Controles.pulsado(event, &"camara_alejar"):
+		_distancia = clampf(_distancia + zoom_paso, distancia_min, distancia_max)
 	elif event is InputEventMouseMotion and _arrastrando:
 		_yaw -= event.relative.x * sensibilidad
 		_pitch = clampf(_pitch - event.relative.y * sensibilidad, pitch_min, pitch_max)
 
 
+func _en_batalla() -> bool:
+	return _objetivo != null and bool(_objetivo.get("modo_battle"))
+
+
+## El stick derecho, en radianes por segundo. Solo con esta cámara en pantalla: a pie el stick
+## es para mirar.
+func _girar_con_stick(delta: float) -> void:
+	if not current or not is_processing_unhandled_input():
+		return
+	if _en_batalla() and not Input.is_action_pressed(&"camara_girar"):
+		return
+	var g := Input.get_vector(&"camara_izquierda", &"camara_derecha", &"camara_arriba",
+		&"camara_abajo")
+	_yaw -= g.x * velocidad_stick * delta
+	_pitch = clampf(_pitch - g.y * velocidad_stick * delta, pitch_min, pitch_max)
+
+
 func _physics_process(delta: float) -> void:
 	if _objetivo == null:
 		return
+	_girar_con_stick(delta)
 	_dist_actual = lerpf(_dist_actual, _distancia, clampf(delta * suavizado, 0.0, 1.0))
 
 	# El pivote acompaña al barco (posición y giro), conservando el desfase local.

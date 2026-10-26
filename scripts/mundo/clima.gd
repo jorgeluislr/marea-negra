@@ -1,10 +1,10 @@
 extends Node
-## Enciende el clima del juego: el calendario continúa la fecha guardada y el viento de fondo sopla
-## como sopla el alisio en esa fecha (ver `ClimaCaribe`).
+## Enciende el clima del juego: el viento de fondo sopla como sopla el alisio en la fecha del
+## calendario (ver `ClimaCaribe`).
 ##
 ## Va en `main_world.tscn`, pero solo se enciende cuando ese mundo ES la escena que se juega. Las
 ## pruebas (`tests/pruebas.tscn`), la tormenta y las herramientas de `tools/` instancian el mismo
-## mundo dentro de otra escena, fijan el viento a mano y no deben tocar el calendario guardado.
+## mundo dentro de otra escena y fijan el viento a mano.
 
 
 func _ready() -> void:
@@ -13,11 +13,10 @@ func _ready() -> void:
 		activar()
 
 
+## La fecha ya no se lee de `user://calendario.cfg`: desde el 25-10-2026 va DENTRO de la partida
+## guardada (`PartidaGuardada`), y la pone `Partida` antes de abrir el mundo —el 1-3-1715 en una
+## partida nueva, la guardada al cargar—. Aquí solo se hace soplar el viento de esa fecha.
 func activar() -> void:
-	Calendario.persistente = true
-	if not Calendario.cargar():
-		Calendario.nueva_partida()
-		Calendario.guardar()
 	Viento.seguir_calendario = true
 	Viento.aplicar_calendario()
 	Oleaje.rolar_de_golpe()

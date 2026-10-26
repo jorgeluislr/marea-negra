@@ -121,15 +121,12 @@ func _aplicar_visibilidad() -> void:
 
 
 func _unhandled_input(e: InputEvent) -> void:
-	if not (e is InputEventKey and e.pressed and not e.echo):
-		return
-	var k := (e as InputEventKey).keycode
-	if k == KEY_F3:
+	if Controles.pulsado(e, &"depuracion_tela"):
 		encendido = not encendido
 		_aplicar_visibilidad()
-	elif k == KEY_F4 and encendido:
+	elif Controles.pulsado(e, &"depuracion_tela_vista") and encendido:
 		vista = (vista + 1) % NOMBRES.size()
-	elif k == KEY_F5 and encendido:
+	elif Controles.pulsado(e, &"depuracion_tela_traves") and encendido:
 		ver_a_traves = not ver_a_traves
 		_aplicar_visibilidad()
 

@@ -60,10 +60,19 @@ var _trozos := 0
 var _rastro := Estela.new()
 ## De qué barco es el rastro: al cambiar de barco con TAB empieza uno nuevo.
 var _barco_del_rastro: Node3D = null
+## La resolución que trae la escena: la del nivel «alta» del mar en `Ajustes`, que solo la cambia.
+var _resolucion_escena := 0
+## Cuenta las mallas finas pedidas: si llega otra antes de acabar una, la vieja no se pone.
+var _encargo := 0
 
 
 func _ready() -> void:
 	add_to_group("mar")
+	_resolucion_escena = resolucion
+	var a := get_node_or_null("/root/Ajustes")
+	if a != null:
+		resolucion = a.parametros_mar().get("resolucion", resolucion)
+		a.graficos_cambiados.connect(_al_cambiar_graficos)
 	# Primero un disco BASTO, que cuesta un milisegundo: así hay agua desde el primer frame.
 	# El fino viene después, cuando las telas del barco ya se hayan montado; ver `_a_su_tiempo()`.
 	_construir_malla(RESOLUCION_PROVISIONAL)
@@ -83,9 +92,29 @@ func _ready() -> void:
 		_mat = get_active_material(0) as ShaderMaterial
 	if _mat == null:
 		push_warning("mar.gd: el agua no tiene un ShaderMaterial (agua.gdshader).")
+	else:
+		_mat.set_shader_parameter("detalle_superficie", _detalle_de_ajustes())
 	var o := get_node_or_null("/root/Origen")
 	if o != null:
 		o.recentrado.connect(_al_recentrar)
+
+
+## El nivel del mar de `Ajustes` (`Ajustes.MAR`): el detalle va al shader en el acto y una resolución
+## distinta rehace el disco fino (en trozos, como al arrancar).
+func _al_cambiar_graficos() -> void:
+	if _mat != null:
+		_mat.set_shader_parameter("detalle_superficie", _detalle_de_ajustes())
+	var r: int = get_node("/root/Ajustes").parametros_mar().get("resolucion", _resolucion_escena)
+	if r == resolucion:
+		return
+	resolucion = r
+	await _construir_malla(r)
+	_fijar_alcances()
+
+
+func _detalle_de_ajustes() -> bool:
+	var a := get_node_or_null("/root/Ajustes")
+	return a == null or bool(a.parametros_mar().get("detalle", true))
 
 
 ## El mundo se ha corrido `-d` (origen flotante): el rastro de la estela guarda posiciones de mundo
@@ -281,6 +310,8 @@ const MARGEN_ASENTADO := 2.5
 func _construir_malla(res: int) -> void:
 	_t0 = Time.get_ticks_msec()
 	_trozos = 0
+	_encargo += 1
+	var encargo := _encargo
 	var n := res + 1
 	var vs := PackedVector3Array()
 	var ns := PackedVector3Array()
@@ -320,6 +351,8 @@ func _construir_malla(res: int) -> void:
 	arr[Mesh.ARRAY_INDEX] = idx
 	var m := ArrayMesh.new()
 	m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+	if encargo != _encargo:
+		return
 	_paso_fino = _estirar(2.0 / float(res))
 	mesh = m
 	if res < resolucion:

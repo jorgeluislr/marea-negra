@@ -24,6 +24,7 @@ Oleaje="*res://scripts/mundo/oleaje.gd"
 Horizonte="*res://scripts/mundo/horizonte.gd"
 Origen="*res://scripts/mundo/origen.gd"
 Calendario="*res://scripts/mundo/calendario.gd"
+Controles="*res://scripts/jugador/controles.gd"
 Partida="*res://scripts/ui/partida.gd"
 
 [display]
@@ -36,3 +37,7 @@ origen_mundo={
 "type": "vec2",
 "value": Vector2(0, 0)
 }
+
+[marea_negra]
+
+pruebas/arranque="18.4022,-64.62"

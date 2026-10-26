@@ -18,6 +18,8 @@ extends CharacterBody3D
 signal vela_delantera_cambiada(abierta: bool)
 signal vela_trasera_cambiada(abierta: bool)
 signal ancla_cambiada(anclada: bool)
+## Una bala le ha dado. Lo escucha quien gobierna (el mando vibra), no el barco.
+signal impacto_recibido(donde: Vector3)
 
 # ── Navegación ───────────────────────────────────────────────────────────────
 @export var velocidad_max := 12.0
@@ -98,7 +100,6 @@ signal ancla_cambiada(anclada: bool)
 
 # ── Andar por cubierta ───────────────────────────────────────────────────────
 @export_group("Cubierta")
-@export var tecla_paseo := KEY_F
 ## Se deja vacío y se carga al bajar a cubierta por primera vez: con un `preload` aquí,
 ## los cuatro barcos de la flota traen el personaje en memoria desde el arranque.
 @export var escena_jugador: PackedScene
@@ -1131,10 +1132,9 @@ func _ready() -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if not is_in_group("barco_activo"):
 		return
-	if event is InputEventKey and event.pressed and not event.echo:
-		if event.keycode == tecla_paseo:
-			alternar_modo()
-			get_viewport().set_input_as_handled()
+	if Controles.pulsado(event, &"general_timon_cubierta"):
+		alternar_modo()
+		get_viewport().set_input_as_handled()
 
 
 func _process(delta: float) -> void:
@@ -1430,7 +1430,7 @@ func _a_andar() -> void:
 	gobierno = false
 	_andando = true
 	print("%s: a cubierta, en %v (pulsa %s para volver al timón)"
-		% [nombre, _jugador.position, OS.get_keycode_string(tecla_paseo)])
+		% [nombre, _jugador.position, Controles.etiqueta(&"general_timon_cubierta")])
 
 
 func _a_gobernar() -> void:
@@ -1864,6 +1864,7 @@ func disparar_banda() -> int:
 ## La llama la BALA al alcanzar cualquier cuerpo de este barco (misma convención que la boya y que
 ## `on_interact`). El modelo de daños vive en `Averias`.
 func recibir_impacto(donde: Vector3, _energia: float, quien: Node) -> void:
+	impacto_recibido.emit(donde)
 	if _averias != null:
 		_averias.recibir(donde, quien)
 

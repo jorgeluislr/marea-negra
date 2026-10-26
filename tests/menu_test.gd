@@ -74,11 +74,16 @@ static func _montar(arbol: SceneTree) -> Node:
 	return menu
 
 
-## Abre los ajustes con su botón del menú principal.
-static func _abrir_ajustes(arbol: SceneTree, menu: Node) -> void:
+## Abre los ajustes con su botón del menú principal y entra en su `pagina` (desde el 25-10-2026 los
+## ajustes van por secciones: la lista primero y cada mando en su página).
+static func _abrir_ajustes(arbol: SceneTree, menu: Node, pagina := "") -> void:
 	var b := menu.find_child("Ajustes", true, false) as Button
 	if b != null:
 		await _clic(arbol, b)
+	if pagina != "":
+		var ir := menu.find_child("Ir" + pagina, true, false) as Button
+		if ir != null:
+			await _clic(arbol, ir)
 
 
 static func arranque_imagen() -> String:
@@ -119,6 +124,9 @@ static func _tecla(arbol: SceneTree, k: Key) -> void:
 
 
 ## Cada botón abre su escena, la escena existe, y Salir pide salir.
+##
+## «Navegar el Caribe» abre antes sus partidas (Continuar, Cargar partida, Nueva partida, Volver,
+## 25-10-2026): ahí es Nueva partida la que pide el mundo, y Volver devuelve a la lista.
 static func _escenas(m: MarcoPruebas, arbol: SceneTree) -> void:
 	var menu := await _montar(arbol)
 	m.comprobar(Input.mouse_mode == Input.MOUSE_MODE_VISIBLE, "en el menú el ratón se ve")
@@ -130,6 +138,21 @@ static func _escenas(m: MarcoPruebas, arbol: SceneTree) -> void:
 			continue
 		pedidas.clear()
 		await _clic(arbol, b)
+		if nombre == "Navegar":
+			m.comprobar(pedidas.is_empty(), "Navegar no abre el mundo directamente", str(pedidas))
+			var faltan := []
+			for h in ["ContinuarPartida", "CargarPartida", "NuevaPartida", "VolverPartidas"]:
+				var c := menu.find_child(h, true, false) as Control
+				if c == null or not c.is_visible_in_tree():
+					faltan.append(h)
+			m.comprobar(faltan.is_empty(), "Navegar abre sus partidas", "faltan %s" % str(faltan))
+			var nueva := menu.find_child("NuevaPartida", true, false) as Button
+			if nueva != null:
+				await _clic(arbol, nueva)
+			var volver := menu.find_child("VolverPartidas", true, false) as Button
+			if volver != null:
+				await _clic(arbol, volver)
+			m.comprobar(b.is_visible_in_tree(), "Volver devuelve a la lista del menú")
 		var r: String = ESCENAS[nombre]
 		m.comprobar(pedidas == [r], "%s abre %s" % [nombre, r.get_file()], str(pedidas))
 		m.comprobar(ResourceLoader.exists(r), "%s existe" % r.get_file())
@@ -152,7 +175,7 @@ static func _dificultad(m: MarcoPruebas, arbol: SceneTree) -> void:
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(RUTA_PRUEBA))
 	Ajustes.dificultad = "normal"
 	var menu := await _montar(arbol)
-	await _abrir_ajustes(arbol, menu)
+	await _abrir_ajustes(arbol, menu, "Juego")
 	for par in [["Dificil", "dificil"], ["Facil", "facil"], ["Dificil", "dificil"]]:
 		var b := menu.find_child(par[0], true, false) as Button
 		if not m.comprobar(b != null, "hay botón %s" % par[0]):
@@ -169,7 +192,7 @@ static func _dificultad(m: MarcoPruebas, arbol: SceneTree) -> void:
 		"la dificultad elegida sobrevive a un arranque", str(nuevo.get("dificultad")))
 	nuevo.free()
 	var otro := await _montar(arbol)
-	await _abrir_ajustes(arbol, otro)
+	await _abrir_ajustes(arbol, otro, "Juego")
 	var marcado := otro.find_child("Dificil", true, false) as Button
 	m.comprobar(marcado != null and marcado.button_pressed, "el menú muestra la dificultad guardada")
 	_desmontar(otro)
@@ -186,7 +209,7 @@ static func _volumen(m: MarcoPruebas, arbol: SceneTree) -> void:
 	Ajustes.ruta = RUTA_PRUEBA
 	Ajustes.volumen_musica = 1.0
 	var menu := await _montar(arbol)
-	await _abrir_ajustes(arbol, menu)
+	await _abrir_ajustes(arbol, menu, "Sonido")
 	var barra := menu.find_child("Volumen", true, false) as Range
 	if m.comprobar(barra != null, "hay barra de volumen"):
 		m.casi(barra.value, 1.0, 0.001, "la barra arranca en el volumen guardado")
@@ -279,11 +302,16 @@ static func _ajustes_en_pausa(m: MarcoPruebas, arbol: SceneTree) -> void:
 			"en pausa hay botón y menú de ajustes"):
 		await _clic(arbol, b)
 		m.comprobar(ajustes.is_visible_in_tree(), "Ajustes abre el menú de ajustes en pausa")
+		var sonido := ajustes.find_child("IrSonido", true, false) as Button
+		if sonido != null:
+			await _clic(arbol, sonido)
 		var barra := ajustes.find_child("Volumen", true, false) as Range
 		if m.comprobar(barra != null, "en pausa hay barra de volumen"):
 			barra.grab_focus()
 			await _tecla(arbol, KEY_LEFT)
 			m.casi(Ajustes.volumen_musica, barra.value, 0.001, "en pausa la barra mueve el volumen")
+		# El primer Esc vuelve de la página de sonido a la lista de ajustes; el segundo la cierra.
+		await _tecla(arbol, KEY_ESCAPE)
 		await _tecla(arbol, KEY_ESCAPE)
 		m.comprobar(arbol.paused and not ajustes.is_visible_in_tree(),
 			"Esc cierra los ajustes y sigue en pausa")

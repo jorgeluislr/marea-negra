@@ -22,6 +22,12 @@ extends CanvasLayer
 ##
 ## Con `cambiar_escena` a false solo AVISA (`escena_pedida`) y `precargar` entrega la escena
 ## (`cargada`) sin cambiarla: es lo que usan las pruebas.
+##
+## **Partidas de «Navegar el Caribe»** (25-10-2026): `nueva_partida()`, `cargar(ranura)` y
+## `guardar(ranura)`. Al abrir ese mundo le cuelga un `Guardado`, que repone la partida cargada y
+## autoguarda. En la pausa de ese mundo salen además «Guardar partida» y «Cargar partida»
+## (`MenuPartidas`); F6 guarda rápido y F9 carga el guardado rápido. Salir al menú o del juego
+## autoguarda. El formato y lo que se guarda, en `PartidaGuardada`.
 
 signal escena_pedida(ruta: String)
 signal cargada(escena: PackedScene)
@@ -35,6 +41,11 @@ const TOPE_ASIENTO := 40.0
 ## arranque (`application/boot_splash/bg_color`), para que las dos pantallas sean la misma.
 const COLOR_CARGA := Color(0.04, 0.08, 0.11)
 const RESTAURAR := [^"/root/Viento", ^"/root/Oleaje", ^"/root/Horizonte", ^"/root/Origen"]
+## «Navegar el Caribe»: el único mundo que se guarda.
+const NAVEGAR := "res://scenes/world/main_world.tscn"
+## El guardado rápido y su carga son las acciones `general_guardar` y `general_cargar` (F6 y F9),
+## de `Controles`.
+const AVISO_SEGUNDOS := 2.5
 
 var cambiar_escena := true
 ## Si ya se vio la intro del menú en esta sesión: al volver de una partida no se repite.
@@ -59,11 +70,21 @@ var _asentando := false
 var _buenos := 0
 var _asiento := 0.0
 var _usec := 0
+## La partida que el próximo «Navegar el Caribe» tiene que reponer ({} = nueva).
+var _pendiente := {}
+## Su barco, para el gestor de barcos del mundo que se abre (`tomar_barco_pedido`).
+var _barco_pedido := {}
+var _partidas: MenuPartidas
+var _aviso: Label
+var _tween_aviso: Tween
 
 
 func _ready() -> void:
 	layer = 90
 	process_mode = Node.PROCESS_MODE_ALWAYS
+	get_tree().scene_changed.connect(_al_cambiar_escena)
+	# La escena con la que arranca el juego no avisa con `scene_changed`.
+	_al_cambiar_escena.call_deferred()
 	_hz_fisica = Engine.physics_ticks_per_second
 	for ruta in RESTAURAR:
 		var n := get_node_or_null(ruta)
@@ -76,17 +97,125 @@ func _ready() -> void:
 		_fabrica[ruta] = valores
 	_montar_panel()
 	_montar_carga()
+	_montar_aviso()
 
 
 func _unhandled_input(evento: InputEvent) -> void:
-	var t := evento as InputEventKey
-	if t == null or not t.pressed or t.echo or t.physical_keycode != KEY_ESCAPE:
+	if en_navegar() and not _panel.visible and not cargando():
+		if Controles.pulsado(evento, &"general_guardar"):
+			guardar("rapida")
+			get_viewport().set_input_as_handled()
+			return
+		if Controles.pulsado(evento, &"general_cargar"):
+			cargar("rapida")
+			get_viewport().set_input_as_handled()
+			return
+	# Esc o Start abren y cierran la pausa; con ella abierta, volver (B en el mando) también
+	# reanuda. Los submenús se cierran solos con su propio volver antes de llegar aquí.
+	var pausa := Controles.pulsado(evento, &"pausa")
+	var volver := _panel.visible and _caja.visible and evento.is_action_pressed(&"ui_cancel")
+	if not pausa and not volver:
 		return
 	var escena := get_tree().current_scene
 	if escena != null and escena.scene_file_path == MENU:
 		return
 	pausar(not _panel.visible)
 	get_viewport().set_input_as_handled()
+
+
+## Si la escena que se juega es «Navegar el Caribe».
+func en_navegar() -> bool:
+	var escena := get_tree().current_scene
+	return escena != null and escena.scene_file_path == NAVEGAR
+
+
+## Si la pantalla de carga está puesta: leyendo la escena o esperando a que se asiente.
+func cargando() -> bool:
+	return _carga.visible
+
+
+# ── Partidas ─────────────────────────────────────────────────────────────────
+
+## Empieza «Navegar el Caribe» de cero: el 1-3-1715 a las 8:00, en el arranque de `Origen`
+## (frente a Tortola; el usuario lo dejó así el 25-10-2026 hasta tener la historia).
+func nueva_partida() -> void:
+	_pendiente = {}
+	_barco_pedido = {}
+	Origen.saltar_arranque = false
+	Calendario.nueva_partida()
+	abrir(NAVEGAR)
+
+
+## Abre «Navegar el Caribe» con la partida de `ranura`. Devuelve false si no hay o no se puede leer.
+func cargar(ranura: String) -> bool:
+	var d := PartidaGuardada.leer(ranura)
+	if d.is_empty():
+		avisar("No hay partida en %s" % PartidaGuardada.nombre_ranura(ranura).to_lower())
+		return false
+	_pendiente = d
+	_barco_pedido = d.get("barco", {})
+	Origen.saltar_arranque = true
+	Calendario.instante = float(d.get("calendario", Calendario.instante))
+	abrir(NAVEGAR)
+	return true
+
+
+## El barco de la partida que se está cargando, una sola vez: lo pide el gestor de barcos al
+## arrancar para instanciar ese barco con su estado. {} si no se carga ninguna.
+func tomar_barco_pedido() -> Dictionary:
+	var d := _barco_pedido
+	_barco_pedido = {}
+	return d
+
+
+## Guarda la partida en curso en `ranura`. Solo en «Navegar el Caribe».
+func guardar(ranura: String) -> bool:
+	var g := _guardado()
+	if g == null or not g.puede_guardar(true):
+		avisar("Ahora no se puede guardar")
+		return false
+	var ok := g.guardar(ranura)
+	avisar(("Partida guardada: %s" % PartidaGuardada.nombre_ranura(ranura).to_lower()) if ok
+		else "No se pudo guardar la partida")
+	return ok
+
+
+## Un rótulo breve arriba, en el centro.
+func avisar(texto: String) -> void:
+	_aviso.text = texto
+	_aviso.modulate.a = 1.0
+	_aviso.show()
+	if _tween_aviso != null:
+		_tween_aviso.kill()
+	_tween_aviso = create_tween()
+	_tween_aviso.tween_interval(AVISO_SEGUNDOS)
+	_tween_aviso.tween_property(_aviso, "modulate:a", 0.0, 0.5)
+	_tween_aviso.tween_callback(_aviso.hide)
+
+
+func _guardado() -> Guardado:
+	if not en_navegar():
+		return null
+	return get_tree().get_first_node_in_group(Guardado.GRUPO) as Guardado
+
+
+## Al salir de «Navegar el Caribe» (al menú, a otra partida o del juego), si se puede.
+func _autoguardar() -> void:
+	var g := _guardado()
+	if g != null and g.puede_guardar():
+		g.guardar("auto")
+
+
+## Cuelga el `Guardado` de «Navegar el Caribe» cuando ese mundo es la escena que se juega.
+func _al_cambiar_escena() -> void:
+	var esc := get_tree().current_scene
+	if esc == null or esc.scene_file_path != NAVEGAR or esc.get_node_or_null(^"Guardado") != null:
+		return
+	var g := Guardado.new()
+	g.name = "Guardado"
+	g.datos = _pendiente
+	_pendiente = {}
+	esc.add_child(g)
 
 
 func en_pausa() -> bool:
@@ -97,7 +226,10 @@ func pausar(si: bool) -> void:
 	if si == _panel.visible:
 		return
 	_ajustes.hide()
+	_partidas.hide()
 	_caja.show()
+	for b in ["Guardar", "Cargar"]:
+		(_caja.find_child(b, true, false) as Control).visible = en_navegar()
 	if si:
 		_raton_antes = Input.mouse_mode
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
@@ -111,6 +243,7 @@ func pausar(si: bool) -> void:
 
 ## Va a una escena desde el menú o desde la pausa, con los autoloads como al arrancar.
 func abrir(ruta: String) -> void:
+	_autoguardar()
 	escena_pedida.emit(ruta)
 	_panel.visible = false
 	get_tree().paused = false
@@ -194,6 +327,10 @@ func _seguir_asiento() -> void:
 			islas = false
 	if not islas:
 		_rotulo.text = "Cargando las islas…"
+	# La partida cargada: las velas que se guardaron arriadas se arrían tras la pantalla.
+	for g in get_tree().get_nodes_in_group(Guardado.GRUPO):
+		if not g.listo():
+			islas = false
 	if (_buenos >= ASENTADA and islas) or _asiento >= TOPE_ASIENTO:
 		if _asiento >= TOPE_ASIENTO:
 			push_warning("Partida: la escena no se asentó en %.0f s; se quita la carga igual." % TOPE_ASIENTO)
@@ -242,6 +379,18 @@ func _montar_panel() -> void:
 		_caja.show()
 		(_caja.find_child("Ajustes", true, false) as Button).grab_focus())
 	centro.add_child(_ajustes)
+	_partidas = MenuPartidas.new()
+	_partidas.name = "MenuPartidas"
+	_partidas.hide()
+	_partidas.cerrado.connect(func():
+		_caja.show()
+		(_caja.find_child("Guardar", true, false) as Button).grab_focus())
+	_partidas.guardado_pedido.connect(func(r: String):
+		var ok := guardar(r)
+		_partidas.avisar("Guardada en %s" % PartidaGuardada.nombre_ranura(r).to_lower() if ok
+			else "No se pudo guardar"))
+	_partidas.carga_pedida.connect(func(r: String): cargar(r))
+	centro.add_child(_partidas)
 	var lista := VBoxContainer.new()
 	lista.add_theme_constant_override("separation", 6)
 	caja.add_child(lista)
@@ -252,6 +401,8 @@ func _montar_panel() -> void:
 	lista.add_child(rotulo)
 	lista.add_child(HSeparator.new())
 	for b in [["Continuar", "Continuar", pausar.bind(false)],
+			["Guardar", "Guardar partida", _abrir_partidas.bind("guardar")],
+			["Cargar", "Cargar partida", _abrir_partidas.bind("cargar")],
 			["Ajustes", "Ajustes", _abrir_ajustes],
 			["MenuPrincipal", "Menú principal", abrir.bind(MENU)],
 			["Salir", "Salir del juego", _salir]]:
@@ -342,6 +493,30 @@ func _abrir_ajustes() -> void:
 	_ajustes.call("abrir")
 
 
+func _abrir_partidas(cara: String) -> void:
+	_caja.hide()
+	_partidas.abrir(cara)
+
+
+func _montar_aviso() -> void:
+	_aviso = Label.new()
+	_aviso.name = "Aviso"
+	_aviso.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	_aviso.offset_left = -400
+	_aviso.offset_right = 400
+	_aviso.offset_top = 40
+	_aviso.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	_aviso.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_aviso.add_theme_font_override("font", EstiloHud.letra())
+	_aviso.add_theme_font_size_override("font_size", 26)
+	_aviso.add_theme_color_override("font_color", EstiloHud.PERGAMINO)
+	_aviso.add_theme_color_override("font_outline_color", EstiloHud.TINTA)
+	_aviso.add_theme_constant_override("outline_size", 6)
+	_aviso.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_aviso.hide()
+	add_child(_aviso)
+
+
 func _salir() -> void:
-	# El calendario se guarda solo al salir del árbol (`Calendario._notification`).
+	_autoguardar()
 	get_tree().quit()

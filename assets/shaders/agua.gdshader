@@ -31,6 +31,9 @@ uniform float espuma_cresta : hint_range(0.0, 1.0) = 0.9;
 // `ola_alcance`: lejos, una ola corta dibujada solo en la normal no es relieve sino un encaje que
 // hierve con la cámara.
 uniform float alcance_fino = 150.0;
+// El relieve por debajo de la ola (`agua_detalle`). Lo apaga el nivel bajo del mar de `Ajustes`:
+// a pie de playa ahorra ~0,6 ms de GPU.
+uniform bool detalle_superficie = true;
 // Curvatura de la Tierra: el agua lejana se hunde `d²/2R`. Es lo que hace que el disco de agua
 // no se acabe en un canto visible —a 20 km cae 31 m, que desde la altura de un palo es
 // exactamente donde está el horizonte— y lo que obliga a que todo lo que flote lejos se hunda
@@ -93,7 +96,7 @@ void fragment() {
 	// El detalle por debajo de la ola, en el punto de REPOSO para que viaje con el agua. Lo que
 	// mide un píxel sobre el agua decide qué se dibuja aquí y qué pasa a la rugosidad.
 	float huella = max(length(dFdx(world_pos.xz)), length(dFdy(world_pos.xz)));
-	vec4 detalle = agua_detalle(reposo, lejania, huella);
+	vec4 detalle = detalle_superficie ? agua_detalle(reposo, lejania, huella) : vec4(0.0);
 	pendiente += detalle.xy;
 	// Encima, la estela del barco: en el punto donde ESTÁ el agua, porque el rastro está en el
 	// mundo, no en el agua que la ola ha corrido.

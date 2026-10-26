@@ -16,9 +16,15 @@ extends Node
 ## 4. **Pueblo de prueba**: 200 casas de ~1.000 triángulos como nodos sueltos, como `MultiMesh` y como
 ##    una sola malla fusionada (lo que sería el HLOD).
 ##
+## 5. **Vegetación real** (`Vegetacion` en el `GestorTierra`), en Tortola y en la costa de Cuba: coste
+##    con y sin plantas, y tirones navegando con ellas.
+##
 ## Las mallas son de prueba (cajas y esferas): miden el coste de la ESTRATEGIA, no el del arte.
+##
+## `-- vegetacion` hace solo el punto 5; `-- vegetacion cerca`, solo su vista a pie de playa, sin tirones.
 
 const CUBA := Vector2(19.95, -76.0)
+const TORTOLA := Vector2(18.43, -64.62)
 const FRAMES := 150
 const PARCELA := 250.0
 
@@ -28,14 +34,32 @@ var _vp: RID
 
 
 func _ready() -> void:
-	get_tree().create_timer(600.0).timeout.connect(func():
+	get_tree().create_timer(900.0).timeout.connect(func():
 		push_error("presupuesto_mundo: se acabó el tiempo"); get_tree().quit(1))
+	# `sombra=<m>`, `mallas=<m>` y `hojas=<m>` (hojas sueltas) cambian las distancias de la vegetación ANTES de montar el mundo, para
+	# comparar sin tocar el recurso.
+	var veg := load("res://assets/islas/vegetacion.tres") as Vegetacion
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("sombra="):
+			veg.distancia_sombra = float(a.substr(7))
+		elif a.begins_with("mallas="):
+			veg.distancia_cerca = float(a.substr(7))
+		elif a.begins_with("hojas="):
+			veg.distancia_hojas = float(a.substr(6))
+		elif a.begins_with("uva="):
+			veg.prob_uva_orilla = float(a.substr(4))
 	add_child((load("res://scenes/world/main_world.tscn") as PackedScene).instantiate())
 	await get_tree().create_timer(7.0).timeout
 	_g = get_tree().get_first_node_in_group("tierra") as GestorTierra
 	_vp = get_viewport().get_viewport_rid()
 	RenderingServer.viewport_set_measure_render_time(_vp, true)
 	await _hasta_quieto(25.0)
+	if "vegetacion" in OS.get_cmdline_user_args():
+		await _vegetacion_real()
+		print("
+".join(_lineas))
+		get_tree().quit()
+		return
 
 	_t("─── 1. HOY ───")
 	await _medir_sitio("Salida (Islas Vírgenes)", Vector3(0, 40, -2000))
@@ -64,6 +88,9 @@ func _ready() -> void:
 
 func _t(s: String) -> void:
 	_lineas.append(s)
+	# También en el acto, con la hora: si la herramienta se atasca, se ve dónde (las líneas van entre
+	# medidas, así que el coste de escribir en la consola no cae dentro de ninguna).
+	print("[%6.1f s] %s" % [Time.get_ticks_msec() / 1000.0, s])
 
 
 # ── 1. Hoy ───────────────────────────────────────────────────────────────────────────────────────
@@ -144,6 +171,8 @@ func _recorrer(vel: float, segundos: float) -> void:
 	var t := 0.0
 	var antes := _piezas()
 	var metidas := 0
+	var peor_t := 0.0
+	var peor_dt := 0.0
 	var u := Time.get_ticks_usec()
 	while t < segundos:
 		await get_tree().process_frame
@@ -154,6 +183,9 @@ func _recorrer(vel: float, segundos: float) -> void:
 		foco.global_position.x -= vel * dt
 		t += dt
 		dts.append(dt * 1000.0)
+		if dt > peor_dt:
+			peor_dt = dt
+			peor_t = t
 		var ahora := _piezas()
 		if ahora != antes:
 			con_pieza.append(dt * 1000.0)
@@ -166,12 +198,193 @@ func _recorrer(vel: float, segundos: float) -> void:
 	_t("a %3.0f m/s, %.1f km: frame p50 %.1f ms, p99 %.1f, peor %.1f | %d frames con pieza nueva: p50 %.1f, peor %.1f"
 		% [vel, vel * segundos / 1000.0, p.call(dts, 0.5), p.call(dts, 0.99), dts.back(),
 			metidas, p.call(con_pieza, 0.5), con_pieza.back() if not con_pieza.is_empty() else 0.0])
+	_t("    el peor, a los %.1f s; frames de más de 50 ms: %d" % [peor_t, dts.filter(func(x): return x > 50.0).size()])
 	_g.foco = null
 	foco.queue_free()
 
 
 func _piezas() -> int:
-	return (_g.get("_detalle") as Dictionary).size() * 10000 + _g.siluetas()
+	return (_g.get("_detalle") as Dictionary).size() * 10000 + _g.siluetas() 		+ (_g.get("_plantas") as Dictionary).size() * 1000000
+
+
+# ── 5. Vegetación real ───────────────────────────────────────────────────────────────────────────
+
+func _vegetacion_real() -> void:
+	var o := get_node("/root/Origen")
+	var arch: Archipielago = _g.archipielago
+	_t("─── 5. VEGETACIÓN REAL (escala de las plantas %.2f, sombra hasta %.0f m, mallas hasta %.0f m) ───"
+		% [_g.vegetacion.escala, _g.vegetacion.distancia_sombra, _g.vegetacion.distancia_cerca])
+	# [nombre, lat-lon, desplazamiento del barco en m de juego, hacia dónde mira]
+	# [nombre, lat-lon, desplazamiento del barco, hacia dónde mira, cámara a 40 m de la orilla]. La
+	# última va a CERCA: las mallas de las plantas solo se dibujan a menos de 400 m, y desde 600 m o
+	# 1,2 km lo que se mide son los impostores.
+	# `-- vegetacion bosque`: solo una vista DENTRO del bosque, donde más plantas hay a menos de
+	# `distancia_hojas` (las de hojas sueltas), con cinco pasadas: es la que calienta el portátil (el
+	# usuario, 24-10-2026) y la única en la que pesan las hojas sueltas.
+	var sitios := [["Tortola, a 600 m de la costa sur", TORTOLA, Vector2(0, 600), Vector3(0, 10, -2000), false],
+			["Costa sur de Cuba", CUBA, Vector2(0, 1200), Vector3(0, 10, -2000), false],
+			["Tortola, a 40 m de la orilla (mallas de cerca)", TORTOLA, Vector2(0, 600), Vector3(0, 10, -2000), true]]
+	var bosque := "bosque" in OS.get_cmdline_user_args()
+	if bosque:
+		sitios = [["Tortola, dentro del bosque", TORTOLA, Vector2(0, 600), Vector3(0, 10, -2000), "bosque"]]
+	for sitio in sitios:
+		if "cerca" in OS.get_cmdline_user_args() and not sitio[4]:
+			continue
+		o.llevar_a(arch.de_lat_lon(sitio[1].x, sitio[1].y) + sitio[2])
+		await _hasta_quieto(40.0)
+		var cam := _camara(sitio[3])
+		if sitio[4] is String:
+			_t("  buscando el punto más espeso del bosque…")
+			var donde := _lo_mas_espeso(arch.de_lat_lon(sitio[1].x, sitio[1].y))
+			var p: Vector2 = donde[0]
+			var suelo := maxf(_g.relieve.altura_en(p), 0.0)
+			cam.global_position = o.a_local(Vector3(p.x, Oleaje.nivel + suelo + 1.7, p.y))
+			# A la altura de una persona (como el personaje caminando), mirando hacia donde hay más.
+			var hacia: Vector2 = donde[2]
+			cam.look_at(cam.global_position + Vector3(hacia.x * 20.0, 3.0, hacia.y * 20.0))
+			_t("  cámara en (%.0f, %.0f), %d plantas a menos de %.0f m (%s)" % [p.x, p.y, donde[1],
+				40.0, "palmera, mangle, selva, uva = %s" % str(donde[3])])
+		elif sitio[4]:
+			# Desde el centro de la isla hacia el sur hasta el agua, y 40 m mar adentro.
+			var q: Vector2 = arch.de_lat_lon(sitio[1].x, sitio[1].y)
+			while _g.relieve.altura_en(q) > 0.0 and q.y < arch.de_lat_lon(sitio[1].x, sitio[1].y).y + 3000.0:
+				q.y += 4.0
+			q.y += 40.0
+			cam.global_position = o.a_local(Vector3(q.x, Oleaje.nivel + 3.0, q.y))
+			cam.look_at(cam.global_position + Vector3(0, 2.0, -100.0))
+		# El foco, QUIETO donde la cámara: si sigue al barco, que deriva, el mundo carga y descarga entre
+		# una variante y otra y se mide eso (las primeras tiradas daban +0,5 y +1,2 ms en el mismo sitio).
+		var foco := Node3D.new()
+		add_child(foco)
+		foco.global_position = cam.global_position
+		_g.foco = foco
+		var t := 0.0
+		while t < 60.0 and not _g.al_dia():
+			await get_tree().process_frame
+			t += get_process_delta_time()
+		# `foto=<archivo.png>`: la vista tal como se mide, sin interfaz.
+		for a in OS.get_cmdline_user_args():
+			if a.begins_with("foto="):
+				for capa in get_tree().root.find_children("*", "CanvasLayer", true, false):
+					(capa as CanvasLayer).visible = false
+				for i in 30:
+					await get_tree().process_frame
+				await RenderingServer.frame_post_draw
+				get_viewport().get_texture().get_image().save_png(a.substr(5))
+		var plantas: Dictionary = _g.get("_plantas")
+		var cerca := 0
+		var imp := 0
+		var bytes := 0
+		for n: Node in plantas.values():
+			for mi in n.get_children():
+				# Las mallas de cerca van en dos nodos que COMPARTEN su MultiMesh: se cuenta una vez.
+				var mm := (mi as MultiMeshInstance3D).multimesh
+				if mm.mesh == _g.vegetacion.malla_impostor():
+					imp += mm.instance_count
+					bytes += mm.instance_count * 64
+				elif (mi as MultiMeshInstance3D).visibility_range_begin <= 0.0:
+					cerca += mm.instance_count
+					bytes += mm.instance_count * 64
+		var dgpu: Array[float] = []
+		var dcpu: Array[float] = []
+		var ddraw := 0.0
+		var dtris := 0.0
+		var ultima := {}
+		var vueltas := 5 if bosque else 3
+		for vuelta in vueltas:
+			var con := await _medir()
+			for n: Node in plantas.values():
+				n.visible = false
+			var sin := await _medir()
+			for n: Node in plantas.values():
+				n.visible = true
+			dgpu.append(con.gpu - sin.gpu)
+			dcpu.append(con.cpu_r - sin.cpu_r)
+			ddraw += (con.draws - sin.draws) / float(vueltas)
+			dtris += (con.tris - sin.tris) / float(vueltas)
+			ultima = {"con": con, "sin": sin}
+		_t("%s — %d celdas con plantas, %d plantas (y otros tantos impostores: %d), buffers %.1f MB, al día en %.1f s" %
+			[sitio[0], plantas.size(), cerca, imp, bytes / 1048576.0, t])
+		_t("  con plantas : " + _fmt(ultima.con))
+		_t("  sin plantas : " + _fmt(ultima.sin))
+		var orden := dgpu.duplicate()
+		orden.sort()
+		_t("  plantas cuestan GPU %s ms (%d pasadas, mediana %+.2f), CPU render %s, %+d draws, %+.0f k tris"
+			% [", ".join(dgpu.map(func(x): return "%+.2f" % x)), vueltas, orden[vueltas / 2],
+				", ".join(dcpu.map(func(x): return "%+.2f" % x)), int(ddraw), dtris / 1000.0])
+		_g.foco = null
+		foco.queue_free()
+		cam.queue_free()
+		await get_tree().process_frame
+	if "cerca" in OS.get_cmdline_user_args() or bosque:
+		return
+	_t("Tirones (foco recorriendo la costa de Cuba hacia el oeste), con plantas:")
+	await _recorrer(18.0, 25.0)
+	await _recorrer(100.0, 25.0)
+	# Y sin: mismo recorrido con la vegetación apagada, para que la comparación sea en esta tirada.
+	var veg := _g.vegetacion
+	_g.vegetacion = null
+	for n: Node in (_g.get("_plantas") as Dictionary).values():
+		n.queue_free()
+	(_g.get("_plantas") as Dictionary).clear()
+	(_g.get("_veg_pedidas") as Dictionary).clear()
+	o.llevar_a(arch.de_lat_lon(CUBA.x, CUBA.y) + Vector2(0, 1200))
+	await _hasta_quieto(40.0)
+	_t("Sin plantas:")
+	await _recorrer(18.0, 25.0)
+	await _recorrer(100.0, 25.0)
+	_g.vegetacion = veg
+
+
+## El punto de tierra, cerca de `centro`, con más plantas a menos de 40 m (la distancia de las hojas
+## sueltas). Devuelve [punto, cuántas, hacia dónde hay más
+## (unitario), cuántas por especie].
+func _lo_mas_espeso(centro: Vector2) -> Array:
+	var veg: Vegetacion = _g.vegetacion
+	var rel: Relieve = _g.relieve
+	# 40 m, la distancia de las hojas sueltas del recurso: fija, para que el sitio no cambie con `hojas=`.
+	var radio := 40.0
+	var pts: Array[Vector2] = []
+	var esp: Array[int] = []
+	var c0 := rel.celda_de(centro)
+	for dz in range(-2, 3):
+		for dx in range(-2, 3):
+			var c := c0 + Vector2i(dx, dz)
+			if not rel.tiene(c):
+				continue
+			var datos := veg.poblar(rel, c)
+			var p3: PackedVector3Array = datos["puntos"]
+			var e3: PackedByteArray = datos["especies"]
+			for i in p3.size():
+				pts.append(Vector2(c.x, c.y) * rel.celda + Vector2(p3[i].x, p3[i].z))
+				esp.append(e3[i])
+	var rejilla := {}
+	for i in pts.size():
+		var k := Vector2i((pts[i] / radio).floor())
+		if not rejilla.has(k):
+			rejilla[k] = []
+		(rejilla[k] as Array).append(i)
+	var mejor := [centro, -1, Vector2(0, -1), [0, 0, 0, 0]]
+	# Se prueba cada planta de selva como sitio de la cámara, a 2 m de su tronco.
+	for i in pts.size():
+		if esp[i] != Vegetacion.SELVA:
+			continue
+		var p := pts[i] + Vector2(2.0, 0.0)
+		var n := 0
+		var suma := Vector2.ZERO
+		var por := [0, 0, 0, 0]
+		var k0 := Vector2i((p / radio).floor())
+		for dz in range(-1, 2):
+			for dx in range(-1, 2):
+				for j in rejilla.get(k0 + Vector2i(dx, dz), []):
+					var d: Vector2 = pts[j] - p
+					if d.length() < radio:
+						n += 1
+						por[esp[j]] += 1
+						suma += d.normalized() if d.length() > 0.1 else Vector2.ZERO
+		if n > int(mejor[1]):
+			mejor = [p, n, suma.normalized() if suma.length() > 0.01 else Vector2(0, -1), por]
+	return mejor
 
 
 # ── 3. Vegetación ────────────────────────────────────────────────────────────────────────────────

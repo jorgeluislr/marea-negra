@@ -9,6 +9,8 @@ const WALK_SPEED := 4.0
 const RUN_SPEED := 7.5
 const JUMP_VELOCITY := 4.5
 const MOUSE_SENSITIVITY := 0.003
+## Radianes por segundo con el stick derecho a fondo.
+const VELOCIDAD_MIRAR := 2.6
 const GRAVITY := 9.8
 ## Lo que se sube por la jarcia, en m/s. Un hombre trepa despacio: a 7,5 como corriendo, los
 ## 4,78 m de esta escala se hacen en medio segundo y no se ve nada.
@@ -63,11 +65,10 @@ func _unhandled_input(event: InputEvent) -> void:
 		camera_pitch = clamp(camera_pitch - event.relative.y * MOUSE_SENSITIVITY, -1.2, 1.2)
 		camera_pivot.rotation.x = camera_pitch
 
-	if event is InputEventKey and event.pressed:
-		if event.keycode == KEY_ESCAPE:
-			Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
-		elif event.keycode == KEY_E:
-			_try_interact()
+	if event is InputEventKey and event.is_action_pressed(&"pausa"):
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	elif Controles.pulsado(event, &"pie_interactuar"):
+		_try_interact()
 
 	if event is InputEventMouseButton and event.pressed:
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
@@ -87,6 +88,16 @@ func escala_lejos(e: Node) -> void:
 
 func trepando() -> bool:
 	return _escala != null
+
+
+## Se pone agarrado a `escala` en `s` (a lo largo de la subida) y `l` (de lado), sin mirar hacia
+## dónde mira. Es lo que usa una partida cargada para volver a dejarlo en su peldaño.
+func agarrar(escala: Node, s: float, l: float) -> void:
+	_escala = escala
+	_s = clampf(s, 0.0, escala.alto)
+	_l = clampf(l, -escala.ancho, escala.ancho)
+	velocity = Vector3.ZERO
+	global_position = escala.sitio(_s, _l)
 
 
 ## Suelta la jarcia y devuelve al personaje a sus piernas.
@@ -124,8 +135,8 @@ func _intentar_agarrar() -> bool:
 ## La posición se recalcula del `EscalaJarcia` cada paso en vez de sumarse a la anterior, así que
 ## el barco puede navegar, escorar y cabecear y el que trepa se va con él sin hacer nada.
 func _trepar(delta: float) -> void:
-	var sube := float(Input.is_key_pressed(KEY_W)) - float(Input.is_key_pressed(KEY_S))
-	var lado := float(Input.is_key_pressed(KEY_D)) - float(Input.is_key_pressed(KEY_A))
+	var sube := Input.get_axis(&"pie_atras", &"pie_adelante")
+	var lado := Input.get_axis(&"pie_izquierda", &"pie_derecha")
 	_s += sube * VELOCIDAD_TREPAR * delta
 	_l = clampf(_l + lado * VELOCIDAD_LATERAL * delta, -_escala.ancho, _escala.ancho)
 	# Por abajo se suelta solo y sigue andando; por arriba se queda agarrado al tope.
@@ -154,18 +165,15 @@ func _mar() -> float:
 ##
 ## Espacio sube y Mayúscula baja, para poder bucear y para salir si una ola lo tapa.
 func _nadar(delta: float, mar: float) -> void:
-	var entrada := Vector2(
-		float(Input.is_key_pressed(KEY_D)) - float(Input.is_key_pressed(KEY_A)),
-		float(Input.is_key_pressed(KEY_S)) - float(Input.is_key_pressed(KEY_W))
-	).normalized()
-	var dir := (global_transform.basis * Vector3(entrada.x, 0.0, entrada.y)).normalized()
+	var entrada := _andar()
+	var dir := global_transform.basis.orthonormalized() * Vector3(entrada.x, 0.0, entrada.y)
 	velocity.x = dir.x * VELOCIDAD_NADO
 	velocity.z = dir.z * VELOCIDAD_NADO
 	var objetivo := mar + FLOTACION
 	velocity.y = (objetivo - global_position.y) * EMPUJE_AGUA
-	if Input.is_key_pressed(KEY_SPACE):
+	if Input.is_action_pressed(&"pie_saltar"):
 		velocity.y += VELOCIDAD_NADO
-	elif Input.is_key_pressed(KEY_SHIFT):
+	elif Input.is_action_pressed(&"pie_correr"):
 		velocity.y -= VELOCIDAD_NADO
 	move_and_slide()
 
@@ -181,7 +189,24 @@ func _caer_al_agua() -> void:
 		p.hombre_al_agua(self)
 
 
+## Lo que se pide andar: con el teclado, de largo 1; con el stick, en proporción a lo inclinado.
+func _andar() -> Vector2:
+	return Input.get_vector(&"pie_izquierda", &"pie_derecha", &"pie_adelante", &"pie_atras")
+
+
+## Mirar con el stick derecho, igual que con el ratón pero en radianes por segundo.
+func _mirar_con_stick(delta: float) -> void:
+	var m := Input.get_vector(&"pie_mirar_izquierda", &"pie_mirar_derecha",
+		&"pie_mirar_arriba", &"pie_mirar_abajo")
+	if m == Vector2.ZERO:
+		return
+	rotate_y(-m.x * VELOCIDAD_MIRAR * delta)
+	camera_pitch = clamp(camera_pitch - m.y * VELOCIDAD_MIRAR * delta, -1.2, 1.2)
+	camera_pivot.rotation.x = camera_pitch
+
+
 func _physics_process(delta: float) -> void:
+	_mirar_con_stick(delta)
 	# El agua manda sobre todo lo demás: si la ola lo tapa mientras trepa, se suelta y nada.
 	var mar := _mar()
 	if global_position.y - CALADO < mar:
@@ -194,7 +219,7 @@ func _physics_process(delta: float) -> void:
 
 	if _escala != null:
 		# Con el salto se suelta, y sale despedido hacia fuera para no volver a engancharse.
-		if Input.is_key_pressed(KEY_SPACE):
+		if Input.is_action_pressed(&"pie_saltar"):
 			var fuera: Vector3 = _escala.fuera()
 			soltar_escala()
 			velocity = fuera * 2.0 + Vector3.UP * JUMP_VELOCITY * 0.5
@@ -203,26 +228,24 @@ func _physics_process(delta: float) -> void:
 		_trepar(delta)
 		return
 	# Agarrarse: hay escala delante, se pide adelante y no se está saltando.
-	if not _escalas.is_empty() and Input.is_key_pressed(KEY_W) and _intentar_agarrar():
+	if not _escalas.is_empty() and Input.is_action_pressed(&"pie_adelante") and _intentar_agarrar():
 		return
 
 	if not is_on_floor():
 		velocity.y -= GRAVITY * delta
 
-	if Input.is_key_pressed(KEY_SPACE) and is_on_floor():
+	if Input.is_action_pressed(&"pie_saltar") and is_on_floor():
 		velocity.y = JUMP_VELOCITY
 
-	var input_dir := Vector2(
-		float(Input.is_key_pressed(KEY_D)) - float(Input.is_key_pressed(KEY_A)),
-		float(Input.is_key_pressed(KEY_S)) - float(Input.is_key_pressed(KEY_W))
-	).normalized()
+	var input_dir := _andar()
 
 	# GLOBAL basis, no local: el jugador es hijo del barco, así que transform.basis es relativa
 	# al barco. move_and_slide usa la velocidad en espacio global, de modo que con la basis local
 	# la W apuntaba mal en cuanto el barco giraba. Con la global, la W siempre va hacia donde
 	# mira el personaje de verdad, gire el barco lo que gire.
-	var direction := (global_transform.basis * Vector3(input_dir.x, 0.0, input_dir.y)).normalized()
-	var speed := RUN_SPEED if Input.is_key_pressed(KEY_SHIFT) else WALK_SPEED
+	# Sin normalizar: el largo de la entrada es lo inclinado que va el stick, y anda en proporción.
+	var direction := global_transform.basis.orthonormalized() * Vector3(input_dir.x, 0.0, input_dir.y)
+	var speed := RUN_SPEED if Input.is_action_pressed(&"pie_correr") else WALK_SPEED
 
 	if direction != Vector3.ZERO:
 		velocity.x = direction.x * speed

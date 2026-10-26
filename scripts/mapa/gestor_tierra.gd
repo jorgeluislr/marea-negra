@@ -13,6 +13,11 @@ extends Node3D
 ##   Más allá la esconde la curvatura (`Horizonte`): con el planeta de este mundo un cerro de 250 m
 ##   se ve hasta unos 18 km. Mientras una celda tiene detalle, su silueta no se dibuja.
 ##
+## - **La vegetación**, a menos de `distancia_vegetacion`: las plantas de la celda (`Vegetacion`), que
+##   salen de sus alturas en un hilo con los buffers de sus `MultiMesh` ya escritos. El dibujo lo
+##   recorta `visibility_range` por parcelas; cargar y soltar por distancia es para la MEMORIA, que en
+##   un mapa de 8.000 celdas no da para tenerlas todas.
+##
 ## Entre carga y descarga hay histéresis: un barco en el límite no pide y suelta la celda cada frame.
 ##
 ## **Nada pesado en un solo frame.** Las telas `SoftBody3D` se rompen si nacen o se asientan durante
@@ -26,6 +31,8 @@ extends Node3D
 ## Las islas del mundo. El gestor no las dibuja (eso es el relieve), pero es quien las tiene a mano:
 ## `Origen` las busca aquí para resolver `--en "<isla>"`.
 @export var archipielago: Archipielago
+## Qué crece en cada celda. Sin poner, islas peladas.
+@export var vegetacion: Vegetacion
 ## Material compartido por todo el relieve. El gestor le pone cada frame la curvatura y el nivel del
 ## agua: uno solo, así que una sola escritura vale para todas las celdas.
 @export var material: ShaderMaterial
@@ -36,12 +43,16 @@ extends Node3D
 ## Hasta dónde se ponen siluetas, y desde dónde se quitan.
 @export var distancia_silueta := 15000.0
 @export var distancia_silueta_quitar := 17000.0
+## Hasta dónde se ponen plantas, y desde dónde se quitan. La primera es la de los impostores.
+@export var distancia_vegetacion := 2500.0
+@export var distancia_vegetacion_quitar := 3000.0
 ## Cada cuánto se revisa qué celdas tocan, en segundos. El barco va a 4,5 m/s.
 @export var intervalo := 0.25
 ## Cuántas construcciones a la vez en los hilos: si se piden de golpe todas las siluetas de 15 km a
 ## la redonda, los hilos se llenan y el detalle cercano llega tarde.
 @export var hilos_detalle := 3
 @export var hilos_silueta := 6
+@export var hilos_vegetacion := 2
 
 ## Sobre qué punto se decide. Sin poner, el barco activo; las pruebas y las herramientas ponen aquí
 ## un marcador para mover el "barco" sin navegar.
@@ -51,6 +62,16 @@ var _detalle := {}        # Vector2i -> Node3D
 var _pedidas := {}        # Vector2i -> bool (sigue haciendo falta)
 var _siluetas := {}       # Vector2i -> MeshInstance3D
 var _sil_pedidas := {}    # Vector2i -> bool
+var _plantas := {}        # Vector2i -> Node3D
+var _veg_pedidas := {}    # Vector2i -> bool (sigue haciendo falta)
+## Celdas de plantas ya soltadas que se van liberando poco a poco: una celda son cientos de nodos (tres
+## por especie y parcela de 125 m, más los impostores) y liberarlos de golpe daba un frame de 20 ms.
+var _por_liberar: Array[Node] = []
+## Se suma cada vez que cambia el nivel de vegetación: lo que llegue de un hilo con otra generación se
+## hizo con la densidad de antes y se tira.
+var _veg_gen := 0
+## Cuántos nodos de planta se liberan por frame como mucho.
+const LIBERAR_POR_FRAME := 48
 var _hechas: Array[Dictionary] = []
 var _mutex := Mutex.new()
 var _tareas: Array[int] = []     # las de WorkerThreadPool aún sin esperar
@@ -70,6 +91,14 @@ func _ready() -> void:
 	if relieve == null:
 		push_warning("GestorTierra: sin relieve.")
 		return
+	if vegetacion != null:
+		# El nivel de vegetación lo dice `Ajustes`; aquí no se guarda copia (ver `_al_cambiar_graficos`).
+		var a := get_node_or_null("/root/Ajustes")
+		if a != null:
+			vegetacion.aplicar_calidad(a.parametros_vegetacion())
+			a.graficos_cambiados.connect(_al_cambiar_graficos)
+		vegetacion.preparar()
+		vegetacion.aplicar_a_tierra(material)
 	_tareas.append(WorkerThreadPool.add_task(relieve.cargar))
 	_a_su_tiempo()
 
@@ -106,6 +135,19 @@ func silueta_celda(c: Vector2i) -> MeshInstance3D:
 	return _siluetas.get(c)
 
 
+## "fuera", "pidiendo" o "cargada", como `estado_celda` pero de sus plantas.
+func estado_vegetacion(c: Vector2i) -> String:
+	if _plantas.has(c):
+		return "cargada"
+	if _veg_pedidas.has(c):
+		return "pidiendo"
+	return "fuera"
+
+
+func vegetacion_celda(c: Vector2i) -> Node3D:
+	return _plantas.get(c)
+
+
 func siluetas() -> int:
 	return _siluetas.size()
 
@@ -119,14 +161,18 @@ func al_dia() -> bool:
 	_mutex.lock()
 	var hay_hechas := not _hechas.is_empty()
 	_mutex.unlock()
-	return _pedidas.is_empty() and _sil_pedidas.is_empty() and not hay_hechas
+	return _pedidas.is_empty() and _sil_pedidas.is_empty() and _veg_pedidas.is_empty() and not hay_hechas
 
 
 func _process(delta: float) -> void:
+	_liberar_poco_a_poco()
 	if material != null:
 		material.set_shader_parameter("radio_tierra",
 			Horizonte.radio_tierra if Horizonte.activa else 1e12)
 		material.set_shader_parameter("nivel_agua", Oleaje.nivel)
+	if vegetacion != null:
+		vegetacion.actualizar(Horizonte.radio_tierra if Horizonte.activa else 1e12,
+			Vector2(Viento.direccion.x, Viento.direccion.z) * Viento.fuerza)
 	if relieve == null or not _listo or not relieve.listo():
 		return
 	_recoger()
@@ -181,7 +227,32 @@ func _revisar(p: Vector2) -> void:
 			break
 		_sil_pedidas[c] = true
 		_tareas.append(WorkerThreadPool.add_task(_construir_silueta.bind(c)))
-	_queda = not cerca.is_empty() or not lejos.is_empty()
+
+	# Vegetación.
+	var plantas: Array[Vector2i] = []
+	if vegetacion != null:
+		var rv := int(ceil(distancia_vegetacion / relieve.celda))
+		for dz in range(-rv, rv + 1):
+			for dx in range(-rv, rv + 1):
+				var c := c0 + Vector2i(dx, dz)
+				if relieve.tiene(c) and not _plantas.has(c) and not _veg_pedidas.has(c) 						and _distancia(c, p) <= distancia_vegetacion:
+					plantas.append(c)
+		plantas.sort_custom(func(a: Vector2i, b: Vector2i) -> bool: return _distancia(a, p) < _distancia(b, p))
+		for c in plantas:
+			if _veg_pedidas.size() >= hilos_vegetacion:
+				break
+			_veg_pedidas[c] = true
+			_tareas.append(WorkerThreadPool.add_task(_construir_vegetacion.bind(c, _veg_gen)))
+		for c in _plantas.keys():
+			if _distancia(c, p) > distancia_vegetacion_quitar:
+				var n: Node3D = _plantas[c]
+				_plantas.erase(c)
+				# Se deja de dibujar YA y se libera en los frames siguientes (`_liberar_poco_a_poco`).
+				n.visible = false
+				_por_liberar.append(n)
+		for c in _veg_pedidas.keys():
+			_veg_pedidas[c] = _distancia(c, p) <= distancia_vegetacion_quitar
+	_queda = not cerca.is_empty() or not lejos.is_empty() or not plantas.is_empty()
 	_revisado = true
 	for c in _siluetas.keys():
 		if _distancia(c, p) > distancia_silueta_quitar:
@@ -214,15 +285,22 @@ func _recoger() -> void:
 		_mutex.unlock()
 		return
 	var k := 0
+	var mejor := 9
 	for i in _hechas.size():
-		if _hechas[i]["tipo"] == "detalle":
+		var orden: int = {"detalle": 0, "vegetacion": 1}.get(_hechas[i]["tipo"], 2)
+		if orden < mejor:
+			mejor = orden
 			k = i
-			break
 	var h: Dictionary = _hechas.pop_at(k)
 	_mutex.unlock()
 	var c: Vector2i = h["c"]
 	var esquina := Vector3(c.x * relieve.celda, Oleaje.nivel, c.y * relieve.celda)
-	if h["tipo"] == "detalle":
+	if h["tipo"] == "vegetacion":
+		var sigue_v: bool = _veg_pedidas.get(c, false)
+		_veg_pedidas.erase(c)
+		if sigue_v and h["gen"] == _veg_gen:
+			_poner_plantas(c, esquina, h["datos"])
+	elif h["tipo"] == "detalle":
 		var sigue: bool = _pedidas.get(c, false)
 		_pedidas.erase(c)
 		if not sigue:
@@ -263,6 +341,109 @@ func _recoger() -> void:
 		_siluetas[c] = s
 
 
+## Libera como mucho LIBERAR_POR_FRAME nodos de las celdas de plantas soltadas, y la celda cuando se
+## queda vacía.
+func _liberar_poco_a_poco() -> void:
+	var quedan := LIBERAR_POR_FRAME
+	while quedan > 0 and not _por_liberar.is_empty():
+		var n: Node = _por_liberar[0]
+		var hijos := n.get_children()
+		if hijos.is_empty():
+			_por_liberar.pop_front()
+			n.queue_free()
+			quedan -= 1
+			continue
+		for h in hijos.slice(0, quedan):
+			n.remove_child(h)
+			h.queue_free()
+			quedan -= 1
+
+
+## Mete las plantas de una celda: un nodo por celda con un `MultiMeshInstance3D` por parcela y
+## especie (cerca) y uno por parcela de impostores (media distancia). Los buffers vienen hechos del
+## hilo: aquí solo se copian.
+func _poner_plantas(c: Vector2i, esquina: Vector3, d: Dictionary) -> void:
+	var n := Node3D.new()
+	n.name = "Plantas_%d_%d" % [c.x, c.y]
+	n.position = esquina
+	var cerca := vegetacion.distancia_cerca
+	var lejos := vegetacion.distancia_impostor
+	# Las mallas, en dos tramos que comparten el MISMO MultiMesh (no se duplica memoria): con sombra
+	# hasta `distancia_sombra` y sin ella hasta `distancia_cerca`. Con sombra hasta 400 m la vegetación
+	# costaba +1,25 ms de GPU vista a 40 m de la orilla.
+	#
+	# Los nodos solo recortan a lo grueso, por la distancia al centro de su PARCELA, y por eso su tope
+	# lleva la media diagonal encima. Quién se dibuja lo decide el shader planta a planta: con el
+	# impostor empezando a 200 m por nodo, dentro de una parcela de 500 m cuyo centro quedaba lejos se
+	# veían a la vez la malla y la imagen de las mismas plantas (lo vio el usuario el 23-10-2026).
+	var sombra := vegetacion.distancia_sombra
+	for e in d["cerca"]:
+		var mi := _multimesh(vegetacion.malla(e["especie"]), e)
+		mi.material_override = vegetacion.material_planta(e["especie"])
+		mi.visibility_range_end = sombra + Vegetacion.MEDIA_DIAGONAL
+		# Sin sombra (vegetación baja) este tramo no tiene nada que dibujar: solo se queda su MultiMesh.
+		if sombra > 0.0:
+			n.add_child(mi)
+		# De muy cerca, las hojas sueltas: las mismas plantas con otra malla (un MultiMesh propio, que
+		# lleva su malla, con el mismo buffer).
+		var mh := vegetacion.malla_hojas(e["especie"])
+		if mh != null and vegetacion.distancia_hojas > 0.0:
+			var hj := _multimesh(mh, e)
+			hj.material_override = vegetacion.material_hojas(e["especie"])
+			hj.visibility_range_end = vegetacion.distancia_hojas + Vegetacion.MEDIA_DIAGONAL
+			# Sin sombra: la da el modelo de ramilletes, más simple, también de cerca (`sombra_cerca`).
+			hj.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			n.add_child(hj)
+		var sin := MultiMeshInstance3D.new()
+		sin.multimesh = mi.multimesh
+		sin.position = mi.position
+		sin.material_override = vegetacion.material_planta_lejos(e["especie"])
+		sin.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		sin.visibility_range_begin = maxf(0.0, sombra - Vegetacion.MEDIA_DIAGONAL)
+		sin.visibility_range_end = cerca + Vegetacion.MEDIA_DIAGONAL
+		n.add_child(sin)
+		if sombra <= 0.0:
+			mi.free()
+	for e in d["lejos"]:
+		var mi := _multimesh(vegetacion.malla_impostor(), e)
+		mi.material_override = vegetacion.material_impostor()
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		mi.visibility_range_end = lejos
+		mi.visibility_range_end_margin = 100.0
+		mi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
+		n.add_child(mi)
+	add_child(n)
+	_plantas[c] = n
+
+
+static func _multimesh(malla: Mesh, e: Dictionary) -> MultiMeshInstance3D:
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_custom_data = true
+	mm.mesh = malla
+	mm.instance_count = e["n"]
+	mm.buffer = e["buffer"]
+	var mi := MultiMeshInstance3D.new()
+	mi.multimesh = mm
+	mi.position = e["origen"]
+	return mi
+
+
+## Cambió algún gráfico: si es la vegetación, materiales al día y todas las celdas de plantas otra vez
+## (la densidad y los tramos de cada nodo se deciden al ponerlas). Las viejas se van poco a poco.
+func _al_cambiar_graficos() -> void:
+	if vegetacion == null or not vegetacion.aplicar_calidad(get_node("/root/Ajustes").parametros_vegetacion()):
+		return
+	vegetacion.aplicar_a_tierra(material)
+	_veg_gen += 1
+	for c in _plantas:
+		var n: Node3D = _plantas[c]
+		n.visible = false
+		_por_liberar.append(n)
+	_plantas.clear()
+	_reloj = 0.0
+
+
 func _soltar(c: Vector2i) -> void:
 	var n: Node3D = _detalle[c]
 	_detalle.erase(c)
@@ -289,6 +470,13 @@ func _construir_detalle(c: Vector2i) -> void:
 	forma.map_data = datos
 	_mutex.lock()
 	_hechas.append({"tipo": "detalle", "c": c, "malla": malla, "forma": forma})
+	_mutex.unlock()
+
+
+func _construir_vegetacion(c: Vector2i, gen: int) -> void:
+	var d := vegetacion.poblar(relieve, c)
+	_mutex.lock()
+	_hechas.append({"tipo": "vegetacion", "c": c, "datos": d, "gen": gen})
 	_mutex.unlock()
 
 

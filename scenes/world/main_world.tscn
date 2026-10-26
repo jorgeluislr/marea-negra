@@ -18,6 +18,7 @@
 [ext_resource type="Material" path="res://assets/islas/tierra.tres" id="17"]
 [ext_resource type="PackedScene" path="res://scenes/ui/carta_nautica.tscn" id="18"]
 [ext_resource type="Script" path="res://scripts/mundo/clima.gd" id="20_clima"]
+[ext_resource type="Resource" path="res://assets/islas/vegetacion.tres" id="21_vegetacion"]
 
 [sub_resource type="ShaderMaterial" id="CieloMat"]
 shader = ExtResource("10")
@@ -90,6 +91,7 @@ script = ExtResource("9")
 script = ExtResource("15")
 relieve = ExtResource("19")
 archipielago = ExtResource("16")
+vegetacion = ExtResource("21_vegetacion")
 material = ExtResource("17")
 
 [node name="CartaNautica" parent="." instance=ExtResource("18")]

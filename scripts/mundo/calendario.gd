@@ -9,9 +9,9 @@ extends Node
 ## fracción la hora desde la medianoche. Es un `float` de 64 bits, así que a 2,35 millones de días
 ## distingue fracciones de microsegundo.
 ##
-## El reloj corre siempre, pero solo se GUARDA si alguien lo pide (`persistente`): lo enciende el
-## nodo `Clima` de la escena principal. Las pruebas y las herramientas cargan el mismo mundo y no
-## deben tocar el calendario guardado del jugador.
+## El reloj corre siempre, pero solo se GUARDA aparte si alguien lo pide (`persistente`). Desde el
+## 25-10-2026 nadie lo pide: la fecha va dentro de la partida guardada (`PartidaGuardada`), y la
+## pone `Partida` al abrir «Navegar el Caribe».
 
 const INICIO := Vector3i(1715, 3, 1)
 ## Hora a la que empieza una partida nueva.

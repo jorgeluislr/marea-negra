@@ -232,9 +232,13 @@ static func _viento(m: MarcoPruebas, arbol: SceneTree, cal, cc) -> void:
 	await arbol.process_frame
 
 
-## Lo que hace el nodo `Clima` al arrancar el juego: continuar la fecha guardada, poner el viento
-## a seguirla y dejar el mar YA orientado (si rolase desde el rumbo de fábrica, el primer minuto
-## se vería todo el mar barriendo de lado).
+## Lo que hace el nodo `Clima` al arrancar el juego: respetar la fecha que puso la partida, poner
+## el viento a seguirla y dejar el mar YA orientado (si rolase desde el rumbo de fábrica, el primer
+## minuto se vería todo el mar barriendo de lado).
+##
+## Desde el 25-10-2026 la fecha va dentro de la partida guardada (`PartidaGuardada`) y la pone
+## `Partida` antes de abrir el mundo: el `calendario.cfg` de antes ya no se lee. Por eso se deja uno
+## con OTRA fecha, para ver que no se usa.
 static func _activar(m: MarcoPruebas, arbol: SceneTree, cal, cc) -> void:
 	if not m.comprobar(ResourceLoader.exists(CLIMA_NODO), "existe el nodo Clima"):
 		return
@@ -244,16 +248,17 @@ static func _activar(m: MarcoPruebas, arbol: SceneTree, cal, cc) -> void:
 	cal.ruta = RUTA_PRUEBA
 	cal.poner(1716, 1, 20, 9.0)
 	cal.guardar()
+	cal.poner(1717, 6, 3, 10.0)
 	var guardado: float = cal.instante
-	cal.nueva_partida()
 	var clima := (load(CLIMA_NODO) as Script).new() as Node
 	arbol.root.add_child(clima)
 	m.comprobar(Viento.get("seguir_calendario") == false,
 		"fuera de la escena principal el Clima no se enciende solo")
 	clima.call("activar")
-	m.casi(cal.instante, guardado, 1e-6, "al activarse continúa la fecha guardada")
+	m.casi(cal.instante, guardado, 1e-6, "al activarse respeta la fecha que puso la partida")
 	m.comprobar(Viento.get("seguir_calendario") == true, "y pone el viento a seguir al calendario")
-	m.comprobar(cal.get("persistente") == true, "y el calendario a guardarse")
+	m.comprobar(cal.get("persistente") == false,
+		"y no guarda el calendario aparte (va dentro de la partida)")
 	var esperado: Vector3 = cc.direccion(cal.instante)
 	m.menor_que(rad_to_deg(Viento.direccion_base.angle_to(esperado)), 0.5,
 		"el viento ya es el de la fecha")

@@ -249,6 +249,16 @@ de dónde salió un fichero, y una cadena de propiedad solo vale si está escrit
 | `weathered_brown_planks` | [Poly Haven](https://polyhaven.com/a/weathered_brown_planks) | Dimitrios Savva, Rico Cilliers | 1,8 × 1,8 m | descartada: retícula de juntas |
 | `washed_grey_oak_veneer` | [Poly Haven](https://polyhaven.com/a/washed_grey_oak_veneer) | Poly Haven | 1,0 × 1,0 m | descartada dos veces: como color por falta de contraste, y como relieve por lo mismo — se probó en el casco y quitaba el detalle |
 | `hessian_380` | [Poly Haven](https://polyhaven.com/a/hessian_380) | colormass (fotografía), Rico Cilliers (proceso) | 0,2739 × 0,2738 m | **velas** (`lona_vela`): la trama del paño. Se usa **recoloreada** — se le toma la luminancia y se multiplica por nuestro blanco amarillado, así que del original queda el tejido y no el marrón de yute |
+| `palm_bark` | [Poly Haven](https://polyhaven.com/a/palm_bark) | Charlotte Baglioni | 1,86 × 1,86 m | **cocotero** de la vegetación (`blender_src/palmera.py`): tronco |
+| `trident_maple_bark` | [Poly Haven](https://polyhaven.com/a/trident_maple_bark) | Charlotte Baglioni | 1,8 × 1,8 m | **mangle** (`blender_src/plantas.py`): tronco, ramas y raíces |
+| `bark_brown_01` | [Poly Haven](https://polyhaven.com/a/bark_brown_01) | Rob Tuytel | 1,0 × 1,0 m | **caoba** (selva): fuste y ramas |
+| `bark_platanus` | [Poly Haven](https://polyhaven.com/a/bark_platanus) | Dimitrios Savva | 1,5 × 1,5 m | **uva de playa** (matorral): tallos |
+
+Las cuatro cortezas de la vegetación (descargadas el 23-10-2026, color y normal a 2K) se usan
+**recoloreadas** como la lona: su luminancia relativa sobre el color medio de la corteza en la imagen
+de Meshy de cada planta (`plantas_comun.fila_corteza`), con su mapa de normales tal cual. El usuario
+las aprobó así viendo `fuentes/fotos_vegetacion/cortezas_comparadas.png`. Las imágenes de las plantas y
+sus hojas son generaciones propias de Meshy (plan de pago), en `fuentes/crudo/vegetacion/`.
 
 **Una baldosa, dos escalas.** El casco usa `rough_wood` para el color a 1,5 m de lado y para el
 relieve a 0,35 m, con proyecciones triplanares independientes. No es un capricho: los nudos de ese

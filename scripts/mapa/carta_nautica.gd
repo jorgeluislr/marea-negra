@@ -2,8 +2,8 @@ class_name CartaNautica
 extends CanvasLayer
 
 ## La carta del archipiélago: un marco fijo en pantalla y, dentro, una ventana a la carta que se
-## arrastra con el ratón y se acerca o aleja con la rueda. Se abre y se cierra con una tecla y se
-## abre siempre centrada en el barco.
+## arrastra con el ratón y se acerca o aleja con la rueda. Se abre y se cierra con la acción
+## `general_carta` (M, o View/Share en el mando) y se abre siempre centrada en el barco.
 ##
 ## Dentro de la ventana todo se dibuja en coordenadas de MUNDO llevadas a pantalla con la vista
 ## (`vista_centro`, `metros_por_pixel`): el papel es una baldosa anclada al mundo —por eso se
@@ -11,13 +11,15 @@ extends CanvasLayer
 ## de los que salió el relieve, y la marca del barco va donde está el barco. Nada de eso es una
 ## imagen fija, así que el mundo puede crecer sin rehacer la carta.
 ##
-## La tecla va por `_unhandled_input` y no por el Input Map, como el resto del proyecto. El ratón
+## La acción va por `_unhandled_input`, como el resto del proyecto (ver `Controles`). El ratón
 ## lo recoge la ventana (`gui_input`), así que mientras arrastras la carta no le llega a la cámara
 ## ni al personaje.
 
+## Lo que corre la carta con el stick a fondo, en píxeles de pantalla por segundo.
+const PIXELES_POR_SEGUNDO := 600.0
+
 @export var carta: Carta
 @export var archipielago: Archipielago
-@export var tecla := KEY_M
 ## Cuánto margen deja la carta hasta el borde de la pantalla, en fracción de su alto.
 @export_range(0.0, 0.2) var margen_pantalla := 0.03
 @export var color_tinta := Color(0.24, 0.16, 0.09)
@@ -114,8 +116,13 @@ func _ready() -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if event is InputEventKey and event.pressed and not event.echo and event.keycode == tecla:
+	if Controles.pulsado(event, &"general_carta"):
 		abrir(not abierta)
+		get_viewport().set_input_as_handled()
+	elif abierta and event is InputEventJoypadButton:
+		if Controles.pulsado(event, &"camara_acercar") or Controles.pulsado(event, &"camara_alejar"):
+			_zoom(interior().get_center(), event.is_action(&"camara_acercar"))
+			get_viewport().set_input_as_handled()
 
 
 func abrir(si: bool) -> void:
@@ -159,9 +166,20 @@ func pantalla_a_mundo(s: Vector2) -> Vector2:
 	return vista_centro + (s - interior().get_center()) * metros_por_pixel
 
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
 	if abierta:
+		_mover_con_mando(delta)
 		_colocar()
+
+
+## Con el mando la carta se mueve con el stick derecho y se acerca con la cruceta, las mismas
+## entradas que la cámara (sección `camara` de `Controles`).
+func _mover_con_mando(delta: float) -> void:
+	var g := Input.get_vector(&"camara_izquierda", &"camara_derecha", &"camara_arriba",
+		&"camara_abajo")
+	if g != Vector2.ZERO:
+		vista_centro += g * PIXELES_POR_SEGUNDO * delta * metros_por_pixel
+		_limitar()
 
 
 func _raton(event: InputEvent) -> void:
