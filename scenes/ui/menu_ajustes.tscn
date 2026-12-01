@@ -212,7 +212,7 @@ unique_name_in_owner = true
 layout_mode = 2
 theme_override_constants/h_separation = 12
 theme_override_constants/v_separation = 4
-columns = 2
+columns = 4
 
 [node name="RotuloEscala3D" type="Label" parent="Lista/Paginas/PaginaGraficos/OpcionesGraficas"]
 layout_mode = 2
@@ -260,6 +260,16 @@ size_flags_horizontal = 3
 text = "Agua"
 
 [node name="Agua" type="OptionButton" parent="Lista/Paginas/PaginaGraficos/OpcionesGraficas"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+
+[node name="RotuloNubes" type="Label" parent="Lista/Paginas/PaginaGraficos/OpcionesGraficas"]
+layout_mode = 2
+size_flags_horizontal = 3
+text = "Nubes"
+
+[node name="Nubes" type="OptionButton" parent="Lista/Paginas/PaginaGraficos/OpcionesGraficas"]
 unique_name_in_owner = true
 layout_mode = 2
 size_flags_horizontal = 3

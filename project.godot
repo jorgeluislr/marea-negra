@@ -31,13 +31,17 @@ Partida="*res://scripts/ui/partida.gd"
 
 window/size/mode=3
 
+[marea_negra]
+
+pruebas/arranque="18.4022,-64.62"
+
 [shader_globals]
 
 origen_mundo={
 "type": "vec2",
 "value": Vector2(0, 0)
 }
-
-[marea_negra]
-
-pruebas/arranque="18.4022,-64.62"
+nubes_desfase={
+"type": "vec2",
+"value": Vector2(0, 0)
+}

@@ -5,6 +5,10 @@
     $PY blender_src/relieve_caribe.py celdas 0,0 -1,0         # solo esas (pruebas)
     $PY blender_src/relieve_caribe.py contar
 
+Antes, `tipos_costa.py` (playa, roca o manglar por trozos de costa): si su resultado existe, la
+orilla de tierra y la rampa del fondo son las de cada tipo (`_rampa_fondo`, `_orilla_tierra`); si no,
+las de antes, iguales en toda la costa.
+
 Se corre con el Python de Blender por numpy. Lee `fuentes/derivados/costas_caribe.json` y escribe
 `assets/islas/relieve/`: un `c_<cx>_<cz>.alt` por celda (251 × 251 alturas en float16, gzip) y un
 `indice.json` con las celdas, más `basto.bin` con sus versiones bastas (26 × 26, float16, en el
@@ -266,7 +270,80 @@ def a_lat_lon(px, pz, origen, escala):
     return lat, lon
 
 
-def alturas_celda(cx, cz, polis, a, b, cubos, cotas, eles, dem=None):
+def _suave(x):
+    x = np.clip(x, 0.0, 1.0)
+    return x * x * (3 - 2 * x)
+
+
+# ---- Perfil de la orilla por tipo de costa (`tipos_costa.py`, 14-11-2026). Hasta entonces toda costa
+# era playa con 1 m de agua a 20 m, 2,5 a 50 y el fondo real (25-40 m) ya a 100 m: a 1/12 la ola
+# cruzaba los bajos en menos de una longitud de onda y rompía en una sola línea.
+DEAN_A = 0.1           # perfil de equilibrio de Dean h = A·x^(2/3), arena fina: 1,4 m a 50 m, 2,2 a 100
+TIPO_MEZCLA = 20.0     # m: los tipos de costa vecinos se funden en esta distancia (sin escalones)
+TIPO_VECINOS = 12
+
+
+def _rampa_fondo(tipo, d):
+    """Altura del fondo (negativa) a `d` m de la costa, antes de fundirse con el fondo real."""
+    d = np.minimum(d, 1e4)
+    if tipo == "playa":
+        return -DEAN_A * d ** (2.0 / 3.0)
+    if tipo == "roca":
+        # Al pie del risco el agua es honda enseguida: 6,5 m a 20 m.
+        return -(0.3 * d + 0.5 * _suave(d / 2.0))
+    # Manglar: llanura de fango, 0,35 m a 20 m, 1,15 a 100.
+    return -(0.01 * d + 0.15 * _suave(d / 4.0))
+
+
+def _paso_al_real(tipo, d):
+    """Peso del fondo real (ETOPO) frente a la rampa, a `d` m de la costa."""
+    if tipo == "roca":
+        return _suave(d / 60.0)
+    # Playa y manglar: la rampa manda hasta 150 m (la zona de rompiente) y el real entero a 450.
+    return _suave((d - 150.0) / 300.0)
+
+
+def _orilla_tierra(tipo, d_in):
+    """(altura de la orilla de tierra en m de juego, peso del relieve real) a `d_in` m tierra adentro."""
+    if tipo == "playa":
+        return COTA_PLAYA * _suave(d_in / PLAYA), _suave((d_in - PLAYA) / ORILLA)
+    if tipo == "roca":
+        # Sin arena delante: el borde sube ya en la orilla y el relieve real entra a los pocos metros.
+        return 1.5 * _suave(d_in / 2.0), _suave((d_in - 1.0) / 4.0)
+    # Manglar: tierra baja y llana, apenas sobre el agua.
+    return 0.4 * _suave(d_in / 10.0), _suave((d_in - 10.0) / 20.0)
+
+
+def cargar_tipos(polis, escala):
+    """Árbol de los trozos de costa clasificados por `tipos_costa.py` (None si no se han generado)."""
+    ruta = os.path.join(RAIZ, "fuentes/derivados/tipos_costa.json")
+    if not os.path.exists(ruta):
+        return None
+    from scipy.spatial import cKDTree
+    import tipos_costa as tc
+    r = json.load(open(ruta, encoding="utf-8"))
+    medios, letras = [], []
+    for p, isla in zip(polis, r["islas"]):
+        q = tc.densificar(p, tc.PASO_REAL * escala)
+        medios.append((q + np.roll(q, -1, axis=0)) / 2)
+        letras.append(isla["tipo"])
+    codigo = np.frombuffer("".join(letras).encode("ascii"), dtype=np.uint8)
+    return {"arbol": cKDTree(np.concatenate(medios)), "codigo": codigo,
+            "letras": {t: ord(l) for t, l in r["letras"].items()}}
+
+
+def _pesos_tipo(px, pz, tipos):
+    """Peso de cada tipo de costa en cada punto (LADO × LADO), por los trozos de costa más cercanos."""
+    if tipos is None:
+        return None
+    dist, ix = tipos["arbol"].query(np.stack([px, pz], axis=1), k=TIPO_VECINOS)
+    w = np.exp(-(dist - dist[:, :1]) / TIPO_MEZCLA)
+    w /= w.sum(1, keepdims=True)
+    cod = tipos["codigo"][ix]
+    return {t: (w * (cod == l)).sum(1).reshape(LADO, LADO) for t, l in tipos["letras"].items()}
+
+
+def alturas_celda(cx, cz, polis, a, b, cubos, cotas, eles, dem=None, tipos=None):
     """Las dos capas de la celda: base (m de juego) y relieve (m REALES), LADO × LADO cada una."""
     x0, z0 = cx * CELDA, cz * CELDA
     alc = int(math.ceil(ALCANCE_TIERRA / CELDA))
@@ -281,10 +358,15 @@ def alturas_celda(cx, cz, polis, a, b, cubos, cotas, eles, dem=None):
     dueño = _dueno(polis, x0, z0)
     tierra = dueño >= 0
     d_in = np.minimum(d, ALCANCE_TIERRA)
+    pesos = _pesos_tipo(px, pz, tipos)
     s = np.clip(d_in / PLAYA, 0, 1)
     playa = COTA_PLAYA * s * s * (3 - 2 * s)
     h_agua = np.where(d < PLATAFORMA, -d * PEND_PLATAFORMA,
                       np.maximum(-PLATAFORMA * PEND_PLATAFORMA - (d - PLATAFORMA) * PEND_TALUD, FONDO))
+    if pesos is not None:
+        # Con tipos de costa, la orilla de tierra y la rampa del fondo son las de cada tipo, mezcladas.
+        playa = sum(w * _orilla_tierra(t, d_in)[0] for t, w in pesos.items())
+        h_agua = sum(w * np.maximum(_rampa_fondo(t, d), FONDO) for t, w in pesos.items())
 
     # El cerro sintético, en metros REALES (la cota de la lista lo es): lo que queda donde no hay mapa.
     cota = np.where(tierra, cotas[np.maximum(dueño, 0)], 0.0) / ESCALA_ALTURA
@@ -303,14 +385,24 @@ def alturas_celda(cx, cz, polis, a, b, cubos, cotas, eles, dem=None):
         # (los dos mapas no coinciden al metro). Sin tesela de Copernicus queda el sintético.
         f = np.clip((d_in - PLAYA) / ORILLA, 0, 1)
         f = f * f * (3 - 2 * f)
+        if pesos is not None:
+            f = sum(w * _orilla_tierra(t, d_in)[1] for t, w in pesos.items())
         real = np.where(np.isnan(tierra_real), real, np.maximum(np.nan_to_num(tierra_real), 0.0) * f)
         # Fondo: la profundidad REAL en metros de juego (el calado es real), con su tope, fundida desde
         # la rampa de la orilla —que es la que casa con la costa— y nunca más somera que ella. La
         # rampa también lleva el tope: sin él seguía bajando lejos de la costa (−72 m el 23-10-2026).
         hondo = np.clip(np.nan_to_num(fondo_real, nan=FONDO), FONDO, -0.5)
-        g = np.clip(d / (3 * PLATAFORMA), 0, 1)
-        rampa = np.maximum(-np.minimum(d, 1e4) * PEND_PLATAFORMA, FONDO)
-        h_agua = np.where(np.isnan(fondo_real), h_agua, np.minimum(h_agua * (1 - g) + hondo * g, rampa))
+        if pesos is None:
+            g = np.clip(d / (3 * PLATAFORMA), 0, 1)
+            rampa = np.maximum(-np.minimum(d, 1e4) * PEND_PLATAFORMA, FONDO)
+            h_agua = np.where(np.isnan(fondo_real), h_agua, np.minimum(h_agua * (1 - g) + hondo * g, rampa))
+        else:
+            mezcla = 0.0
+            for t, w in pesos.items():
+                rampa = np.maximum(_rampa_fondo(t, d), FONDO)
+                g = _paso_al_real(t, d)
+                mezcla = mezcla + w * np.minimum(rampa * (1 - g) + hondo * g, rampa)
+            h_agua = np.where(np.isnan(fondo_real), h_agua, mezcla)
     base = np.where(tierra, playa, h_agua).astype(np.float32)
     real = np.where(tierra, real, 0.0).astype(np.float32)
     return base, real
@@ -325,13 +417,14 @@ def _iniciar():
     dem = {"origen": d["origen"], "escala": d["escala"],
            "tierra": Mosaico(os.path.join(DEM, "copernicus_glo90"), _nombre_copernicus, 1, 12),   # 6 MB
            "fondo": Mosaico(os.path.join(DEM, "etopo2022"), _nombre_etopo, 15, 3)}                # 52 MB
-    _G.update(polis=polis, a=a, b=b, cubos=cubos, cotas=cotas, eles=eles, dem=dem)
+    _G.update(polis=polis, a=a, b=b, cubos=cubos, cotas=cotas, eles=eles, dem=dem,
+              tipos=cargar_tipos(polis, d["escala"]))
 
 
 def _trabajar(c):
     cx, cz = c
     base, real = alturas_celda(cx, cz, _G["polis"], _G["a"], _G["b"], _G["cubos"], _G["cotas"],
-                               _G["eles"], _G["dem"])
+                               _G["eles"], _G["dem"], _G["tipos"])
     # Las dos capas seguidas, base y relieve: `Relieve` lo sabe por "capas" en el índice.
     with gzip.open(os.path.join(SALIDA, "c_%d_%d.alt" % (cx, cz)), "wb", compresslevel=6) as f:
         f.write(base.astype(np.float16).tobytes())

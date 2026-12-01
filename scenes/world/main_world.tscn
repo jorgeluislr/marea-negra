@@ -8,8 +8,10 @@
 [ext_resource type="PackedScene" uid="uid://ddwrqkpl3gto3" path="res://scenes/barcos/barca.tscn" id="7"]
 [ext_resource type="Script" uid="uid://dfv0b77iwqd5v" path="res://scripts/mundo/gestor_barcos.gd" id="8"]
 [ext_resource type="Script" uid="uid://dvx4ajo7c0428" path="res://scripts/mundo/musica.gd" id="9"]
-[ext_resource type="Shader" uid="uid://dxr7ofkgsbqiu" path="res://assets/shaders/cielo.gdshader" id="10"]
-[ext_resource type="Texture2D" uid="uid://b0vau5yt18g1q" path="res://assets/textures/cielo.webp" id="11"]
+[ext_resource type="Shader" path="res://assets/shaders/cielo_dinamico.gdshader" id="10"]
+[ext_resource type="Texture2D" path="res://assets/textures/ruido_nubes.tres" id="11"]
+[ext_resource type="Texture2D" path="res://assets/textures/cielo_estrellas.png" id="22_estrellas"]
+[ext_resource type="Script" path="res://scripts/mundo/cielo.gd" id="23_cielo"]
 [ext_resource type="PackedScene" uid="uid://bktul65h1jnmi" path="res://scenes/barcos/goleta.tscn" id="12"]
 [ext_resource type="PackedScene" path="res://scenes/barcos/balandra.tscn" id="13"]
 [ext_resource type="Script" path="res://scripts/mapa/gestor_tierra.gd" id="15"]
@@ -19,12 +21,14 @@
 [ext_resource type="PackedScene" path="res://scenes/ui/carta_nautica.tscn" id="18"]
 [ext_resource type="Script" path="res://scripts/mundo/clima.gd" id="20_clima"]
 [ext_resource type="Resource" path="res://assets/islas/vegetacion.tres" id="21_vegetacion"]
+[ext_resource type="Resource" path="res://assets/poblados/charlotte_amalie.tres" id="30_charlotte"]
+[ext_resource type="Script" path="res://scripts/poblados/asentamiento.gd" id="31_asentamiento"]
 
 [sub_resource type="ShaderMaterial" id="CieloMat"]
 shader = ExtResource("10")
-shader_parameter/panorama = ExtResource("11")
+shader_parameter/ruido = ExtResource("11")
+shader_parameter/estrellas = ExtResource("22_estrellas")
 shader_parameter/color_mar = Color(0.04, 0.16, 0.24, 1)
-shader_parameter/suavizado = 0.06
 
 [sub_resource type="Sky" id="Sky_1"]
 sky_material = SubResource("CieloMat")
@@ -33,6 +37,7 @@ sky_material = SubResource("CieloMat")
 background_mode = 2
 sky = SubResource("Sky_1")
 ambient_light_source = 3
+tonemap_mode = 4
 ssr_enabled = true
 ssr_max_steps = 32
 
@@ -92,9 +97,14 @@ script = ExtResource("15")
 relieve = ExtResource("19")
 archipielago = ExtResource("16")
 vegetacion = ExtResource("21_vegetacion")
+asentamientos = Array[ExtResource("31_asentamiento")]([ExtResource("30_charlotte")])
 material = ExtResource("17")
 
 [node name="CartaNautica" parent="." instance=ExtResource("18")]
+
+; Sol, luna, estrellas, nubes y la luz que sale de ellos. Ver `scripts/mundo/cielo.gd`.
+[node name="Cielo" type="Node" parent="."]
+script = ExtResource("23_cielo")
 
 ; Fecha del juego y viento del alisio según ella. Solo se enciende si este mundo es la escena que
 ; se juega. Ver `scripts/mundo/clima.gd`.

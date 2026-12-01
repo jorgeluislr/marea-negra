@@ -1,8 +1,8 @@
 """Modelos de cerca del mangle, la caoba (selva) y la uva de playa (matorral) para `Vegetacion`.
 
-    blender --background --python blender_src/plantas.py -- [mangle] [selva] [matorral]
+    blender --background --python blender_src/plantas.py -- [mangle] [selva] [matorral] [ceiba] [almacigo]
 
-Sin argumentos, las tres. Hechos como la palmera (`palmera.py`): madera de geometría, hojas en
+Sin argumentos, todas. Hechos como la palmera (`palmera.py`): madera de geometría, hojas en
 tarjetas recortadas, todo medido de la imagen de Meshy de cada una, que es también su impostor
 (`assets/textures/vegetacion/impostor_<especie>.png`): mismo alto y mismo ancho, así que de cerca y de
 lejos es la misma planta. Lo común está en `plantas_comun.py`.
@@ -101,6 +101,43 @@ ESPECIES = {
         "niveles": 3, "laterales": [(1, 2), (1, 2)], "fraccion": 0.5, "sube": 0.2,
         "prob_tres": 0.15, "radio_ramita": 0.022, "filotaxia": "alterna", "ramitas": 70, "hojas_por_ramita": 14,
         "ramito": "alterna",
+    },
+    # Ceiba (el usuario, 4-11-2026): fuste recto y gris de más de 2 m de grueso con aletas en el pie, y
+    # arriba dos pisos de ramas maestras casi horizontales bajo una copa ancha y plana. Hoja palmeada de
+    # siete foliolos, en ramitos en abanico como la caoba. Su imagen es la original de Meshy sobre blanco
+    # (el quitafondos perdía el 37 % de la copa), recortada con `recortar_fondo.py ... 1024 auto`.
+    "ceiba": {
+        "alto": 22.0, "ancho": 32.58,
+        "corteza": "bark_platanus", "baldosa_m": 1.5, "caja_color": (490, 320, 540, 460),
+        "hojas": ("recortes", [(120, 60, 400, 340), (640, 60, 920, 340)]),
+        "tarjeta": 4.0, "tarjetas": 110,
+        "hoja_suelta": "Meshy_AI_ceiba_leaf.png_nobg.png", "largo_hoja": 1.0,
+        "hoja_compuesta": True,
+        # Ramas que se van hacia fuera más que hacia arriba: la copa es plana. Un nivel más que la caoba:
+        # con tres, 79 ramitas dejaban la copa rala para su tamaño (16 m de radio frente a 9).
+        "niveles": 4, "laterales": [(1, 2), (1, 2), (1, 2)], "fraccion": 0.5, "sube": 0.04,
+        "prob_tres": 0.15, "radio_ramita": 0.07, "filotaxia": "alterna", "ramitas": 170, "hojas_por_ramita": 14,
+        "ramito": "abanico", "hoja_en_celda": 0.7,
+        # Por debajo no hay copa: el gris verdoso de las aletas pasaba por hoja y la copa salía desde 0,55 m.
+        "copa_desde": 9.0,
+        # Las ramas que no son ramitas acaban cerradas (el usuario, 14-11-2026: se veían los cortes).
+        "tapas": True,
+    },
+    # Almácigo (*Bursera simaruba*, el usuario lo eligió el 4-11-2026): tronco corto y grueso que se abre
+    # pronto en ramas largas y retorcidas, copa abierta y ancha. La corteza es la de Meshy (rojo cobre con
+    # escamas que dejan ver el verde), hecha repetible con `textura_meshy.py`; con `corteza_propia` guarda
+    # sus colores en vez de quedarse con la luminancia sobre un color medio, que la dejaría parda. La imagen
+    # es la original sobre blanco: el quitafondos de Meshy perdió casi toda la copa.
+    "almacigo": {
+        "alto": 10.0, "ancho": 13.69,
+        "corteza": "almacigo_bark", "corteza_propia": True, "baldosa_m": 1.0, "caja_color": (490, 600, 590, 740),
+        "hojas": ("recortes", [(200, 40, 480, 320), (690, 150, 970, 430)]),
+        "tarjeta": 2.5, "tarjetas": 70,
+        "hoja_suelta": "Meshy_AI_gumbo_limbo_leaf.png", "largo_hoja": 0.6,
+        "hoja_compuesta": True,
+        "niveles": 3, "laterales": [(1, 2), (1, 2)], "fraccion": 0.55, "sube": 0.12,
+        "prob_tres": 0.15, "radio_ramita": 0.05, "filotaxia": "alterna", "ramitas": 100, "hojas_por_ramita": 12,
+        "ramito": "abanico", "hoja_en_celda": 0.7,
     },
 }
 
@@ -234,7 +271,7 @@ def hacer_atlas(nombre, esp, rng):
     print("%s: hueco transparente de la tarjeta de hoja %.1f %% (en rectángulo, %.1f %%), %d piezas de 4 vértices"
           % (nombre, 100 * (1 - opaco / area), 100 * (1 - opaco), len(formas)))
     y0, alto = FILA_CORTEZA
-    rgb, nor = pc.fila_corteza(esp["corteza"], color, ATLAS, alto, 512)
+    rgb, nor = pc.fila_corteza(esp["corteza"], color, ATLAS, alto, 512, propia=esp.get("corteza_propia", False))
     atlas[y0:y0 + alto, :, :3] = rgb
     atlas[y0:y0 + alto, :, 3] = 1.0
     normales[y0:y0 + alto] = nor
@@ -269,10 +306,15 @@ def _copa(m, perf, esp, rng, meneo_hoja):
         arriba = np.array([0, 0, 1.0]) + rng.uniform(-0.5, 0.5) * np.cross(normal, [0, 0, 1.0])
         lado = s * rng.uniform(0.8, 1.2)
         centro = radial * rad + np.array([0, 0, h])
-        m.tarjeta(centro, normal, arriba, lado, lado, TARJETAS[i % 2], meneo_hoja)
+        # `encara`: en el juego cada tarjeta se gira hacia la cámara (de perfil se veía que eran planos).
+        m.tarjeta(centro, normal, arriba, lado, lado, TARJETAS[i % 2], meneo_hoja, encara=True)
         if esp.get("cruzadas"):
-            # Su gemela a 90° alrededor de su vertical: la copa tiene volumen desde cualquier lado.
-            m.tarjeta(centro, np.cross(arriba, normal), arriba, lado, lado, TARJETAS[(i + 1) % 2], meneo_hoja)
+            # Su gemela a 90° alrededor de su vertical: la copa tiene volumen desde cualquier lado. Girando
+            # las dos hacia la cámara quedarían en el mismo plano y se pelearían por la profundidad: la
+            # gemela va desplazada un tercio de tarjeta.
+            sitio = centro + lado / 3.0 * pc.unitario([rng.gauss(0, 1) for _ in range(3)])
+            m.tarjeta(sitio, np.cross(arriba, normal), arriba, lado, lado, TARJETAS[(i + 1) % 2], meneo_hoja,
+                      encara=True)
 
 
 def _hojas_en_ramitas(m, esp, rng, ramitas, meneo_madera, rect, proporcion):
@@ -456,7 +498,10 @@ def _madera(m, esp, ramas, meneo, hasta_nivel):
         n = 3 if r["ramita"] or r["nivel"] >= 3 else 4
         pts = [_en_curva(r, t)[0] for t in np.linspace(0.0, 1.0, n)]
         fin = 0.35 if r["ramita"] else 0.55
-        m.tubo(pts, np.linspace(r0, r0 * fin, n), lados, FILA_CORTEZA, upm, meneo)
+        # Las que no son ramitas, con la punta cerrada: de ellas salen otras en horquilla y su boca
+        # abierta asomaba entre las hijas (las ramitas acaban entre las hojas).
+        m.tubo(pts, np.linspace(r0, r0 * fin, n), lados, FILA_CORTEZA, upm, meneo,
+               tapa=esp.get("tapas", False) and not r["ramita"])
 
 
 def hacer_malla(nombre, esp, rng, hojas=None):
@@ -464,6 +509,9 @@ def hacer_malla(nombre, esp, rng, hojas=None):
     madera sale idéntica en las dos porque se construye con el mismo `rng` antes de la copa."""
     alto = esp["alto"]
     perf = pc.perfil(os.path.join(pc.IMPOSTORES, "impostor_%s.png" % nombre), alto)
+    if esp.get("copa_desde"):
+        perf["radios"] = np.where(perf["alturas"] < esp["copa_desde"], 0.0, perf["radios"])
+        perf["desde"] = max(perf["desde"], esp["copa_desde"])
     print("%s: copa medida de %.2f a %.2f m, radio máximo %.2f m"
           % (nombre, perf["desde"], perf["hasta"], perf["radios"].max()))
     m = pc.Malla(nombre + ("_hojas" if hojas else ""), ALTO_ATLAS)
@@ -503,6 +551,30 @@ def hacer_malla(nombre, esp, rng, hojas=None):
         troncos = _horquilla(perf, esp, rng, np.array([0, 0, cima - 1.6]), 1, 60, 0.22) + maestras
         nudos_tronco = [1, 3]
         horquilla = {"tronco": r_fuste(cima), "maestras": [t[3] for t in maestras]}
+    elif nombre == "almacigo":
+        # Tronco corto y grueso (≈0,9 m abajo en su imagen) que a 2,4 m se abre en cuatro maestras largas y
+        # abiertas, casi tan gruesas como él: de ahí salen las ramas retorcidas de la copa.
+        cima = 2.4
+        def r_fuste(z):
+            return 0.40 + 0.18 * max(0.0, 1 - z / 0.7) - 0.06 * z / cima
+        zs = np.linspace(0.0, cima, 5)
+        m.tubo([np.array([0, 0, z]) for z in zs], [r_fuste(z) for z in zs], 8, FILA_CORTEZA, upm, madera)
+        troncos = _horquilla(perf, esp, rng, np.array([0, 0, cima - 0.3]), 4, 52, 0.26)
+        nudos_tronco = [4]
+    elif nombre == "ceiba":
+        # Fuste medido en su imagen: 2,2 m de grueso abajo y 1,5 bajo las ramas; dos pisos de maestras,
+        # el de abajo casi horizontal (72° de la vertical) a 13 m y el de arriba más abierto en la cima.
+        cima = 16.2
+        def r_fuste(z):
+            return 1.1 - 0.35 * z / cima
+        zs = np.linspace(0.0, cima, 7)
+        m.tubo([np.array([0, 0, z]) for z in zs], [r_fuste(z) for z in zs], 10, FILA_CORTEZA, upm, madera,
+               tapa=True)
+        _aletas(m, esp, rng, r_fuste, madera)
+        bajas = _horquilla(perf, esp, rng, np.array([0, 0, 13.0]), 4, 72, 0.45)
+        altas = _horquilla(perf, esp, rng, np.array([0, 0, cima - 0.3]), 3, 40, 0.42)
+        troncos = bajas + altas
+        nudos_tronco = [4, 3]
     else:
         # Uva de playa: tres tallos desde el suelo, sin tronco, que se abren pronto.
         troncos = _horquilla(perf, esp, rng, np.array([0, 0, 0.0]), 3, 40, 0.08)
@@ -519,6 +591,62 @@ def hacer_malla(nombre, esp, rng, hojas=None):
         return m.cerrar(), estructura
     _copa(m, perf, esp, rng, hoja)
     return m.cerrar()
+
+
+def _aletas(m, esp, rng, r_fuste, meneo, n=9, alto=7.0, alcance=8.0, grueso=1.6, punta=0.4):
+    """Las aletas del pie de la ceiba: tablas verticales que salen del fuste, de `alto` m junto a él a
+    nada a `alcance` m, con el canto en curva cóncava como en su imagen. Con CUERPO: su sección es un
+    arco de cinco puntos (pie, hombro, lomo, hombro, pie) sombreado redondo, `grueso` m en el suelo junto
+    al tronco y `punta` m al final, y nacen DENTRO del fuste (a 0,6 de su radio) para fundirse con él.
+    Historia (el usuario, 4-11-2026): un plano se veía plano; dos caras con lomo y 0,75 m, finas; a 1,5 m
+    estrechándose deprisa, todavía finas por fuera y con el canto de arriba vivo. Corteza, a la escala
+    del fuste y por los metros de verdad (el usuario, 14-11-2026: con v repartida a partes iguales por
+    tramo, junto al tronco, donde el canto cae deprisa, se estiraba hasta 4 veces): u a lo LARGO de la
+    aleta, por la distancia al eje (la misma en toda la sección: por el camino de cada línea se cizallaba
+    en la punta), y v por el arco desde cada pie hasta el lomo (en espejo en el lomo, una arista: sin
+    costura), a los metros por fila de la vuelta del fuste. Las caras de la aleta son casi verticales, y
+    así se aplanan sin estirarse. Con v por la altura se saturaba arriba y salía a rayas."""
+    upm = 1.0 / (2 * esp["baldosa_m"])
+    vpm = 1.0 / (2 * math.pi * r_fuste(0.0))       # filas por metro alrededor del fuste
+    y0, alto_fila = FILA_CORTEZA
+    # La sección: (fracción del medio ancho hacia el lado, fracción del alto).
+    perfil = [(1.0, 0.0), (0.62, 0.78), (0.0, 1.0), (-0.62, 0.78), (-1.0, 0.0)]
+
+    for k in range(n):
+        az = 2 * math.pi * (k + rng.uniform(-0.25, 0.25)) / n
+        sale = np.array([math.cos(az), math.sin(az), 0.0])
+        lat = np.array([-math.sin(az), math.cos(az), 0.0])
+        h0 = alto * rng.uniform(0.75, 1.1)
+        largo = alcance * rng.uniform(0.7, 1.05)
+        r0 = r_fuste(0.0) * 0.6
+        secciones = []
+        distancias = []
+        for i in range(7):
+            f = i / 6
+            d = r0 + (largo - r0) * f
+            h = max(h0 * (1 - f) ** 2.2, 0.05)
+            w = (grueso - punta) * (1 - f) + punta
+            pie = sale * d
+            secciones.append([pie + lat * w / 2 * a + np.array([0, 0, h * b]) for a, b in perfil])
+            distancias.append(d)
+        # v: el arco desde el pie más cercano, en filas; si el más alto no cabe en una fila, se encoge
+        # toda la aleta a la par (≈ 3 %).
+        arcos = []
+        for puntos in secciones:
+            arco = np.concatenate([[0.0], np.cumsum(np.linalg.norm(np.diff(puntos, axis=0), axis=1))])
+            arcos.append(np.minimum(arco, arco[-1] - arco))
+        k_v = min(vpm, 0.99 / max(float(a.max()) for a in arcos))
+        prev = None
+        for i, puntos in enumerate(secciones):
+            seccion = [(m.bm.verts.new(q), q[2], distancias[i] * upm, m.v_fila(y0, alto_fila, arcos[i][j] * k_v))
+                       for j, q in enumerate(puntos)]
+            if prev is not None:
+                for j in range(len(perfil) - 1):
+                    (a0, za0, ua0, va0), (a1, za1, ua1, va1) = prev[j], prev[j + 1]
+                    (b0, zb0, ub0, vb0), (b1, zb1, ub1, vb1) = seccion[j], seccion[j + 1]
+                    m.cara([a1, b1, b0, a0], [(ua1, va1), (ub1, vb1), (ub0, vb0), (ua0, va0)],
+                           [meneo(za1), meneo(zb1), meneo(zb0), meneo(za0)], redonda=True)
+            prev = seccion
 
 
 def _horquilla(perf, esp, rng, punto, n, abre, radio):

@@ -22,6 +22,8 @@ static func correr(m: MarcoPruebas, arbol: SceneTree) -> void:
 		await _masa(m, arbol, b)
 	if m.escenario("ojo_del_viento"):
 		await _ojo_del_viento(m, arbol, b)
+	if m.escenario("polar"):
+		_polar(m, b)
 	if m.escenario("cubierta"):
 		_cubierta(m, b)
 	if m.escenario("jarcia_solida"):
@@ -244,6 +246,40 @@ static func _ojo_del_viento(m: MarcoPruebas, arbol: SceneTree, b: Node3D) -> voi
 	Viento.variacion_fuerza = racha_previa
 	Viento.bamboleo_dir = bamboleo_previo
 	await _devolver(arbol, b, anclado_previo, rumbo_previo)
+
+
+# --- POLAR. Un aparejo de cuchillo (cangreja y foque) porta en cuanto sale de la zona muerta: la
+# vela se caza y tira casi entera, y a 50-60° del viento la balandra ya anda cerca de lo que anda
+# de través. La curva de antes subía en «S» desde `angulo_muerto` hasta `angulo_optimo`, plana en
+# los dos extremos, y con muerto 40 y óptimo 95 eso daba **0,014 a 45°, 0,056 a 50° y 0,23 a
+# 60°** (0,06 / 0,25 / 1,04 m/s de 4,5): la zona muerta parecía de 55° y no de 40.
+#
+# Se pregunta a la polar (`factor_viento_en`), que es lo que decide la propulsión y lo que el
+# capitán de IA lee para elegir la ceñida; la velocidad de régimen de cada rumbo es exactamente
+# `velocidad_max · factor`, así que medirla navegando solo añade 20 s de arrancada.
+static func _polar(m: MarcoPruebas, b: Node3D) -> void:
+	var bamboleo_previo := Viento.bamboleo_dir
+	Viento.bamboleo_dir = 0.0
+	Viento.direccion = Viento.direccion_base
+	var muerto: float = b.get("angulo_muerto")
+	var origen := Vector3(-Viento.direccion_base.x, 0.0, -Viento.direccion_base.z).normalized()
+	var f := func(g: float) -> float:
+		return float(b.call("factor_viento_en", origen.rotated(Vector3.UP, deg_to_rad(g))))
+	m.menor_que(f.call(muerto - 1.0), 0.001, "dentro de la zona muerta la vela no tira",
+		"a %.0f°" % (muerto - 1.0))
+	m.mayor_que(f.call(muerto + 6.0), 0.5,
+		"a 6° de la zona muerta la vela ya porta y tira más de la mitad", "a %.0f°" % (muerto + 6.0))
+	m.mayor_que(f.call(60.0), 0.75, "a 60° del viento anda a tres cuartos de su máximo")
+	m.mayor_que(f.call(-60.0), 0.75, "y lo mismo por la otra amura")
+	var crece := true
+	var previo := 0.0
+	for g in range(int(muerto), 181, 2):
+		var v: float = f.call(float(g))
+		crece = crece and v >= previo - 0.0001
+		previo = v
+	m.comprobar(crece, "la polar no baja al abrirse del viento")
+	m.mayor_que(f.call(180.0), 0.99, "en popa sigue a toda vela")
+	Viento.bamboleo_dir = bamboleo_previo
 
 
 # --- Colisionadores de cubierta (antes colisiones_barco.gd). Sin ellos no hay suelo que

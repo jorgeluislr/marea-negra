@@ -429,6 +429,9 @@ como se reconoce de un vistazo por qué banda entra el viento.
 5. **Faltan las gazas del resto de la jarcia.** Las siete de proa están hechas con el patrón;
    los seis obenques siguen muriendo en el aire arriba en los cuellos y abajo en las mesas de
    guarnición. Se hacen copiando `gaza_vigota_bq` con su marco, como estas.
+6. **Detalles de malla que el usuario quiere mejorar** (28-10-2026): el casco se bajó con
+   decimado + MMG y quedan defectos. Se localizan con `blender_src/medir_retopo.py` y se rehacen
+   por el protocolo `retopo-por-pieza.md` de la skill. Medido el casco: ver §9.
 
 ---
 
@@ -460,3 +463,61 @@ como se reconoce de un vistazo por qué banda entra el viento.
   del gratil al eje del estay: tiene que quedar por debajo del radio del aro.
 - **Rehacer una malla sin UV** con un material que va por UV la deja de un solo color plano
   (le pasó al estay y a los dos racamentos).
+
+---
+
+## 9. Medida del casco (28-10-2026)
+
+`casco_lod0` (la baja del juego: **2 581 triángulos, 1 346 vértices**) contra `casco_alta`
+(2 007 737 triángulos), los dos en `fuentes/blend/casco_horneado.blend`, con `cubierta_min` como
+oclusor. Medidor: `blender_src/medir_retopo.py`. Un píxel a 3 m son 1,1 mm. Proa en −X.
+
+| Medida | Valor | Lectura |
+|---|---|---|
+| Silueta, peor de tres vistas | **0,64 %** | bien: la forma general está |
+| Ida (baja → alta), p95 | 9,6 mm | la baja no se sale de la alta |
+| Alta oculta (interior bajo cubierta) | 26 % | correcto que la baja no la lleve |
+| Plan de la bodega visto por las escotillas | 19 % de lo visible, a ~0,6 m | **la baja no tiene suelo de bodega** |
+| Resto visible (alta → baja) | media 6,1 · p95 10,8 · p99 41,6 mm | 10 px de p95 a 3 m |
+| Cantos vivos visibles | media 15,7 · p95 57 mm | ver zonas |
+| Bordes abiertos / no-manifold | 135 / 4 | |
+| Triángulos degenerados (q < 0,3) | 33 % | |
+| Uniformidad de UV (p99/p01) | 2,25 | por encima de 2: empieza a notarse |
+
+Dónde se concentra lo que falta:
+
+- **Amurada y regala de popa** (x 2 a 5 m, z 1,5-2 m): los cantos quedan a 110-200 mm de la
+  arista más cercana. Es la zona con más defectos de cantos.
+- **Bajo las escotillas** (x −1 a 3 m, z ≈ 1 m): paredes interiores a 190-250 mm de la baja.
+- **Roda y regala de proa** (x −5 a −6 m, z ≈ 2 m): 33-38 mm.
+
+Ojo con la cifra de cantos: incluye los solapes del **tingladillo**, que la alta trae modelados y
+que deben ir en la textura, no en la geometría. Las zonas de arriba sí son cantos de silueta.
+
+Pendiente: que el usuario confirme si estos son los defectos que ve, y decidir si la bodega
+lleva suelo.
+
+### Las sombras raras del casco (28-10-2026)
+
+El usuario ve en el casco del juego **sombras que el original no tiene**. Se miden con
+`medir_retopo.normales()`: ángulo entre la normal que la baja interpola y la de la alta.
+
+| Malla | Triángulos (media banda) | Sombreado medio | p95 |
+|---|---|---|---|
+| `casco_lod0` (la del juego, todo suave, sin aristas vivas) | 1 290 | 13,5° | 38,6° |
+| ídem con aristas vivas a 30° | 1 290 | 8,8° | 31,5° |
+| decimado directo de la alta | 3 000 | 7,7° | 29,9° |
+| decimado directo de la alta | 6 000 | 7,5° | 29,3° |
+| MMG sobre el decimado, `hausd` 3 cm | 13 515 | 7,0° | 29,0° |
+
+- **Dónde:** amurada y regala, z 1,5-2,25 m, a todo lo largo y en las dos bandas. Es el perfil
+  moldurado de la regala, más fino que cualquier triángulo de la baja.
+- **Marcar aristas vivas ayuda** (13,5° → 8,8° de media): `casco_lod0` las tenía todas suaves y
+  el canto costado-regala se promediaba como si fuera curvo.
+- **Más triángulos no lo arreglan:** de 3 000 a 13 515 el p95 no baja de 29°. Lo que falta es
+  la normal de la alta, y eso lo da un **mapa de normales horneado desde la alta**, no la
+  geometría.
+- **`casco_alta` está sin soldar:** la media banda traía 39 753 aristas de borde. Soldada a 1 mm
+  quedan 234, en lazos de menos de 18 cm. Sin soldar, MMG no puede reducir.
+- **MMG aquí no reduce, inserta:** desde un decimado de 6 000 caras sube a 13 500-132 000 según
+  `hausd`. Para bajar del casco de 2 M triángulos, el decimado sobre la alta soldada basta.

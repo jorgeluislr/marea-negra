@@ -46,12 +46,16 @@ func _correr() -> void:
 		await TelaTest.correr(m, arbol)
 	if m.quiere_paquete("ia", false):
 		await IaTest.correr(m, arbol)
-	if m.quiere_paquete("mundo", false):
+	if m.quiere_paquete("mundo"):
 		await MundoTest.correr(m, arbol)
+	if m.quiere_paquete("agua"):
+		await AguaTest.correr(m, arbol)
 	if m.quiere_paquete("mapa"):
 		await MapaTest.correr(m, arbol)
 	if m.quiere_paquete("clima"):
 		await ClimaTest.correr(m, arbol)
+	if m.quiere_paquete("cielo"):
+		await CieloTest.correr(m, arbol)
 	if m.quiere_paquete("hud"):
 		await HudTest.correr(m, arbol)
 	if m.quiere_paquete("travesia"):
@@ -66,6 +70,8 @@ func _correr() -> void:
 		await GuardadoTest.correr(m, arbol)
 	if m.quiere_paquete("graficos"):
 		await GraficosTest.correr(m, arbol)
+	if m.quiere_paquete("poblados"):
+		await PobladosTest.correr(m, arbol)
 	# El último: monta su propio mundo a 50 km y suelta el de la batería.
 	if m.quiere_paquete("origen", false):
 		await OrigenTest.correr(m, arbol)

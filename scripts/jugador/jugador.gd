@@ -34,6 +34,9 @@ const CALADO := 0.6
 ## Cómo de rápido lo devuelve el agua a su línea de flotación. Alto salta como un corcho; bajo
 ## se hunde y tarda en salir.
 const EMPUJE_AGUA := 2.5
+## Lo más rápido que sube el cuerpo solo, sin nadar, en m/s. Estando a flote no se llega: es para el
+## que bucea.
+const VELOCIDAD_SUBIR_SOLO := 1.2
 
 @onready var camera_pivot: Node3D = $CameraPivot
 @onready var camera: Camera3D = $CameraPivot/Camera3D
@@ -170,11 +173,14 @@ func _nadar(delta: float, mar: float) -> void:
 	velocity.x = dir.x * VELOCIDAD_NADO
 	velocity.z = dir.z * VELOCIDAD_NADO
 	var objetivo := mar + FLOTACION
-	velocity.y = (objetivo - global_position.y) * EMPUJE_AGUA
-	if Input.is_action_pressed(&"pie_saltar"):
-		velocity.y += VELOCIDAD_NADO
-	elif Input.is_action_pressed(&"pie_correr"):
-		velocity.y -= VELOCIDAD_NADO
+	# El empuje tiene un tope: sin él, desde 10 m de hondo lo devolvía a 25 m/s. Y bajando no cuenta: se
+	# está nadando hacia abajo (con él se paraba a 64 cm y no se podía bucear, 29-11-2026).
+	if Input.is_action_pressed(&"pie_correr"):
+		velocity.y = -VELOCIDAD_NADO
+	else:
+		velocity.y = minf((objetivo - global_position.y) * EMPUJE_AGUA, VELOCIDAD_SUBIR_SOLO)
+		if Input.is_action_pressed(&"pie_saltar"):
+			velocity.y += VELOCIDAD_NADO
 	move_and_slide()
 
 

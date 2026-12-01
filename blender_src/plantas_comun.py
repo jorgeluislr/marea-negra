@@ -26,7 +26,7 @@ import numpy as np
 
 RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from recortar_fondo import _escalar  # noqa: E402
+from recortar_fondo import _escalar, quitar_fondo  # noqa: E402
 
 MATERIALES = os.path.join(RAIZ, "fuentes", "crudo", "materiales")
 CRUDO = os.path.join(RAIZ, "fuentes", "crudo", "vegetacion")
@@ -70,9 +70,10 @@ def color_medio(ruta, caja):
     return p[..., :3][op].mean(axis=0)
 
 
-def fila_corteza(nombre, color, ancho, alto, baldosa_px):
+def fila_corteza(nombre, color, ancho, alto, baldosa_px, propia=False):
     """La fila de corteza del atlas, color y normales: la baldosa de Poly Haven `nombre` reducida a
-    `baldosa_px` y repetida, con el detalle de su luminancia sobre `color`."""
+    `baldosa_px` y repetida, con el detalle de su luminancia sobre `color`. Con `propia`, sus colores
+    (escalados para que su media sea `color`): para cortezas de varios colores, como la del almácigo."""
     base = os.path.join(MATERIALES, nombre, nombre)
     # En las baldosas de Poly Haven el tronco va en VERTICAL; en la fila del atlas, en horizontal (u a
     # lo largo). Se trasponen, y en la normal se cambian a la vez sus componentes x e y: sin eso las
@@ -84,8 +85,11 @@ def fila_corteza(nombre, color, ancho, alto, baldosa_px):
     rep = (int(math.ceil(alto / baldosa_px)), int(math.ceil(ancho / baldosa_px)), 1)
     dif = np.tile(dif, rep)[:alto, :ancho]
     nor = np.tile(nor, rep)[:alto, :ancho]
-    lum = dif.mean(axis=2, keepdims=True)
-    rgb = np.clip(lum / lum.mean() * np.asarray(color, np.float32), 0, 1)
+    if propia:
+        rgb = np.clip(dif / np.maximum(dif.mean(axis=(0, 1)), 1e-3) * np.asarray(color, np.float32), 0, 1)
+    else:
+        lum = dif.mean(axis=2, keepdims=True)
+        rgb = np.clip(lum / lum.mean() * np.asarray(color, np.float32), 0, 1)
     # Normal renormalizada tras reducirla (promediar vectores los acorta).
     n = nor * 2.0 - 1.0
     n /= np.maximum(np.linalg.norm(n, axis=2, keepdims=True), 1e-4)
@@ -142,8 +146,11 @@ def estampar(lienzo, hoja, pivote, destino, angulo, escala, tinte=1.0):
 
 def recortar_hoja(ruta):
     """La hoja de Meshy sin fondo, recortada a lo opaco. Devuelve (rgba, pivote): el pivote es el pie
-    del peciolo, el punto opaco más bajo."""
+    del peciolo, el punto opaco más bajo. Si la imagen no trae transparencia (la original sobre blanco),
+    el fondo se quita aquí con `recortar_fondo.quitar_fondo`: sin eso la tarjeta salía blanca entera."""
     p = leer(ruta)
+    rgb, alfa, _ = quitar_fondo(p)
+    p = np.concatenate([rgb, alfa[..., None]], axis=2).astype(np.float32)
     ys, xs = np.nonzero(p[..., 3] > 0.5)
     p = p[ys.min():ys.max() + 1, xs.min():xs.max() + 1].copy()
     abajo = np.nonzero(p[-3:, :, 3].max(axis=0) > 0.5)[0]
@@ -386,6 +393,11 @@ def radio_en(perf, h):
 
 # ── Malla ────────────────────────────────────────────────────────────────────────────────────────
 
+def unitario(v):
+    v = np.asarray(v, np.float64)
+    return v / max(np.linalg.norm(v), 1e-9)
+
+
 class Malla:
     """Una malla en bmesh con UV y color `Col`, y lo que se sombrea redondo aparte."""
 
@@ -396,6 +408,7 @@ class Malla:
         self.uv = self.bm.loops.layers.uv.new("UVMap")
         self.col = self.bm.loops.layers.float_color.new("Col")
         self.redondas = []
+        self.encara = None
 
     def v_fila(self, y0, alto, v):
         """v del atlas (0 arriba) para la fila que empieza en `y0` px y mide `alto`."""
@@ -410,11 +423,13 @@ class Malla:
             self.redondas.append(f)
         return f
 
-    def tubo(self, puntos, radios, lados, fila, u_por_m, meneo):
-        """Devuelve los puntos, para poder colgar de ellos otras ramas."""
+    def tubo(self, puntos, radios, lados, fila, u_por_m, meneo, tapa=False):
         """Tubo de madera a lo largo de `puntos` (3D), con su radio en cada punto. La corteza: u a lo
         largo (repetida cada 1/u_por_m m), v alrededor dentro de `fila` = (y0, alto) del atlas.
-        `meneo(z)` da el alfa de cada aro. Sin tapas."""
+        `meneo(z)` da el alfa de cada aro. Sin tapa al principio; con `tapa`, el final se cierra en una
+        punta roma (media vez su radio más allá): donde de una rama salen otras en horquilla, su boca
+        abierta asomaba entre ellas como un corte (el usuario, 14-11-2026). Devuelve los puntos, para
+        poder colgar de ellos otras ramas."""
         puntos = [np.asarray(p, np.float64) for p in puntos]
         aros = []
         largo = 0.0
@@ -445,16 +460,28 @@ class Malla:
                 v0, v1 = self.v_fila(fila[0], fila[1], k / lados), self.v_fila(fila[0], fila[1], (k + 1) / lados)
                 self.cara([a0[k], a0[k1], a1[k1], a1[k]], [(u0, v0), (u0, v1), (u1, v1), (u1, v0)],
                           [m0, m0, m1, m1], redonda=True)
+        if tapa:
+            u1, m1, a1 = aros[-1]
+            t = puntos[-1] - puntos[-2]
+            t /= max(np.linalg.norm(t), 1e-6)
+            punta = self.bm.verts.new(puntos[-1] + t * radios[-1] * 0.5)
+            up = u1 + radios[-1] * 0.5 * u_por_m
+            for k in range(lados):
+                k1 = (k + 1) % lados
+                v0, v1 = self.v_fila(fila[0], fila[1], k / lados), self.v_fila(fila[0], fila[1], (k + 1) / lados)
+                self.cara([a1[k], a1[k1], punta], [(u1, v0), (u1, v1), (up, (v0 + v1) / 2)], [m1, m1, m1],
+                          redonda=True)
         return puntos
 
-    def tarjeta(self, centro, normal, arriba, ancho, alto, rect, meneo, rgb=(1.0, 1.0, 1.0), forma=None, formas=None):
+    def tarjeta(self, centro, normal, arriba, ancho, alto, rect, meneo, rgb=(1.0, 1.0, 1.0), forma=None, formas=None,
+                encara=False):
         """Plano de hojas de `ancho` × `alto` m en `centro`, de cara a `normal`, con su lado de arriba
         hacia `arriba`. `rect` = (u0, v0, u1, v1) del atlas (v 0 arriba). `forma` = el polígono (s, t) de
         `contorno()` sobre ese rectángulo; sin ella, el rectángulo entero. `formas`, varios polígonos en el
         mismo plano (las piezas de una hoja compuesta, `trozos_hoja`): una cara cada uno."""
         if formas is not None:
             for f in formas:
-                self.tarjeta(centro, normal, arriba, ancho, alto, rect, meneo, rgb, forma=f)
+                self.tarjeta(centro, normal, arriba, ancho, alto, rect, meneo, rgb, forma=f, encara=encara)
             return
         n = np.asarray(normal, np.float64)
         n /= np.linalg.norm(n)
@@ -472,7 +499,27 @@ class Malla:
         vs = [self.bm.verts.new(c + der * ancho * (s_ - 0.5) + up * alto * (0.5 - t_)) for s_, t_ in forma]
         uvs = [(u0 + s_ * (u1 - u0), v0 + t_ * (v1 - v0)) for s_, t_ in forma]
         ms = [meneo(float(v.co.z)) for v in vs]
-        self.cara(vs, uvs, ms, rgb=rgb)
+        f = self.cara(vs, uvs, ms, rgb=rgb)
+        if encara:
+            self.desplazamiento(f, c)
+
+    def desplazamiento(self, f, centro):
+        """Para que `vegetacion.gdshader` gire la tarjeta hacia la cámara (`encarar`): en la capa UV
+        `Encara` (UV2 en Godot), cuánto se aparta cada vértice del centro de su tarjeta, en metros, sobre
+        una base que sale SOLO de la normal de la cara (lado = Z × normal, arriba = normal × lado). Así el
+        sombreador rehace el centro desde cualquier vértice sin más datos. Con la normal de la cara tal como
+        se exporta (puede ser la contraria a la pedida: el lado cambia de signo con ella y queda bien)."""
+        if self.encara is None:
+            self.encara = self.bm.loops.layers.uv.new("Encara")
+        f.normal_update()
+        n = np.array(f.normal, np.float64)
+        lado = np.cross([0.0, 0.0, 1.0], n)
+        lado = lado / np.linalg.norm(lado) if np.linalg.norm(lado) > 0.01 else np.array([1.0, 0.0, 0.0])
+        arriba = np.cross(n, lado)
+        for lp in f.loops:
+            d = np.array(lp.vert.co, np.float64) - centro
+            # El exportador guarda v como 1 − v (ver `cara`): así en Godot UV2.y es el desplazamiento.
+            lp[self.encara].uv = (float(np.dot(d, lado)), 1.0 - float(np.dot(d, arriba)))
 
     def cerrar(self):
         for f in self.redondas:
@@ -517,3 +564,105 @@ def exportar(me, img, glb, blend):
     ys = [v.co.y for v in me.vertices]
     print("%s: %d triangulos, alto %.2f m, ancho %.2f m, %s" % (
         me.name, len(me.polygons), max(zs) - min(zs), max(max(xs) - min(xs), max(ys) - min(ys)), glb))
+
+
+# ── Hojas secas que cuelgan (plátano, caña) ──────────────────────────────────────────────────────
+
+def textura_seca(hoja, w, h, rng, claro, oscuro, desgarros=0):
+    """Fila de hoja seca a partir de la hoja verde `hoja` (RGBA, pie a la izquierda y punta a la derecha),
+    estirada a `w` × `h`: el contorno de la verde, recoloreado del `oscuro` al `claro` por su luminancia y
+    con manchas, el borde roto y oscuro, nervios laterales finos y, si `desgarros`, cortes de través desde el
+    borde (la hoja del plátano se rasga entre sus nervios). Devuelve (rgba, normales, medio): `medio` es el
+    medio ancho de la hoja en 80 columnas, para el ancho de la tira."""
+    a = encajar(hoja, w, h)
+    alfa = (a[..., 3] > 0.5).astype(np.float32)
+    lum = a[..., :3].mean(axis=2)
+    lm = float(lum[alfa > 0].mean()) if (alfa > 0).any() else 0.5
+    u = np.linspace(0.0, 1.0, w, dtype=np.float32)[None, :]
+    v = np.linspace(0.0, 1.0, h, dtype=np.float32)[:, None]
+    man = np.zeros((h, w), np.float32)
+    for _ in range(5):
+        man += np.sin(2 * np.pi * (rng.uniform(1, 6) * u + rng.uniform(-1.5, 1.5) * v) + rng.uniform(0, 6.3)) / 5
+    k = np.clip(0.55 + 1.3 * (lum / lm - 1.0) + 0.45 * man, 0, 1)[..., None]
+    rgb = np.asarray(oscuro, np.float32) * (1 - k) + np.asarray(claro, np.float32) * k
+    rgb *= (1.0 + 0.06 * np.sin(2 * np.pi * (u * 110.0 + 2.0 * np.abs(v - 0.5))))[..., None]
+    # Medio ancho por columna y borde roto.
+    op = alfa > 0.5
+    medio_col = np.array([np.abs(np.nonzero(op[:, c])[0] / (h - 1) - 0.5).max() if op[:, c].any() else 0.0
+                          for c in range(w)], np.float32)[None, :]
+    dv = np.abs(v - 0.5)
+    roto = 0.86 + 0.07 * np.sin(u * 2 * np.pi * 37.0) + 0.05 * np.sin(u * 2 * np.pi * 91.0 + 1.0)
+    alfa *= (dv < medio_col * roto).astype(np.float32)
+    borde = np.clip(1.0 - (medio_col * roto - dv) / 0.025, 0, 1)
+    rgb *= (1.0 - 0.35 * borde)[..., None]
+    for _ in range(desgarros):
+        uc = rng.uniform(0.12, 0.97)
+        lado = rng.choice((-1.0, 1.0))
+        hondo = rng.uniform(0.35, 0.95)
+        ancho = rng.uniform(1.5, 4.0) / w
+        uu = uc + 0.08 * np.abs(v - 0.5)            # los nervios laterales van algo hacia la punta
+        corte = (np.abs(u - uu) < ancho) & (lado * (v - 0.5) > (1.0 - hondo) * medio_col)
+        alfa[corte] = 0.0
+    rgba = np.concatenate([np.clip(rgb, 0, 1), alfa[..., None]], axis=2)
+    # Arrugas: alto con las manchas y pliegues de través; normales de él.
+    alto = 0.6 * man + 0.25 * np.sin(2 * np.pi * (u * 23.0 + 3.0 * v)) + 0.15 * np.sin(2 * np.pi * u * 110.0)
+    gy = (np.roll(alto, -1, axis=0) - np.roll(alto, 1, axis=0)) * 0.5 * h / 40.0
+    gx = (np.roll(alto, -1, axis=1) - np.roll(alto, 1, axis=1)) * 0.5 * w / 160.0
+    nor = np.stack([-gx, gy, np.ones_like(alto)], axis=2)
+    nor /= np.linalg.norm(nor, axis=2, keepdims=True)
+    cols = np.linspace(0, w - 1, 80).astype(int)
+    medio = np.array([np.abs(np.nonzero(rgba[:, c, 3] > 0.5)[0] - h / 2).max() / (h / 2)
+                      if (rgba[:, c, 3] > 0.5).any() else 0.0 for c in cols])
+    return rellenar(rgba), nor * 0.5 + 0.5, medio
+
+
+def ancho_tira(medio, t, tramos):
+    """Medio ancho de la tarjeta en `t` (0 pie, 1 punta): lo que ocupa la hoja en los tramos vecinos."""
+    n = medio.size
+    a = int(max(0, (t - 1.0 / tramos) * n))
+    b = int(min(n, (t + 1.0 / tramos) * n) + 1)
+    return min(1.0, float(medio[a:b].max()) + 0.04)
+
+
+def colgante(p0, sale, largo, ancho, tramos, medio, eje, rng, margen=0.03, pliegue=0.35):
+    """Filas de una hoja seca que nace en `p0` (sobre el tallo), sale un poco hacia `sale` y cuelga pegada
+    a él, doblada en V (el nervio hacia fuera, los bordes hacia el tallo), retorcida y con arrugas.
+    `eje(z)` -> (punto del eje del tallo a esa altura, radio): ningún punto se mete en el tallo.
+    Devuelve [(t, w, [borde, nervio, borde])]."""
+    sale = unitario(sale)
+    arriba = np.array([0.0, 0.0, 1.0])
+    peciolo = min(0.12, largo * 0.15)
+    resto = (largo - peciolo) / max(1, tramos - 1)
+    giro = rng.uniform(-0.7, 0.7)
+    e_pie = math.radians(rng.uniform(-25, -5))      # el peciolo sale algo hacia abajo: lo más alto es el pie
+    filas = []
+    p = np.asarray(p0, np.float64).copy()
+    d = sale
+    for i in range(tramos + 1):
+        t = i / tramos
+        if i > 0:
+            if i == 1:
+                e = e_pie
+                paso = peciolo
+            else:
+                e = math.radians(-55 - 30 * (i - 1) / max(1, tramos - 1) + rng.uniform(-6, 6))
+                paso = resto
+            d = unitario(sale * math.cos(e) + arriba * math.sin(e))
+            p = p + d * paso
+            c, r = eje(p[2])
+            h_ = p - c
+            h_[2] = 0.0
+            if np.linalg.norm(h_) < r + margen:
+                p = c + unitario(h_ if np.linalg.norm(h_) > 1e-6 else sale) * (r + margen) + arriba * (p[2] - c[2])
+        g = giro * t
+        lado = unitario(np.cross(arriba, sale) * math.cos(g) + sale * math.sin(g))
+        n = unitario(np.cross(d, lado))
+        if np.dot(n, sale - arriba * 0.5) < 0:     # colgando, hacia fuera; en el peciolo, hacia abajo
+            n = -n
+        w = ancho_tira(medio, t, tramos)
+        # En el pie la hoja es el peciolo, estrecho y pegado al tallo; se abre en el primer tramo.
+        hw = ancho * 0.5 * w * (0.25 if i == 0 else 0.75 if i == 1 else 1.0)
+        arruga = (0.25 if i % 2 else -0.15) * hw if 0 < i < tramos else 0.0
+        nervio = p + n * (pliegue * hw + arruga)
+        filas.append((t, w, [p + lado * hw, nervio, p - lado * hw]))
+    return filas

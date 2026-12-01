@@ -42,8 +42,11 @@ nombre que usa el juego.
 | `flameo_golpe_3.wav` | latigazo de lona | — | generado | propio | propia | 2026-09-04 |
 | `flameo_golpe_4.wav` | latigazo de lona | — | generado | propio | propia | 2026-09-04 |
 | `agua_casco.wav` | agua en el costado, por velocidad | — | generado | propio | propia | 2026-09-04 |
+| `trueno_1.wav` | trueno cercano, con restallido | — | generado | propio | propia | 2026-10-30 |
+| `trueno_2.wav` | trueno a media distancia | — | generado | propio | propia | 2026-10-30 |
+| `trueno_3.wav` | trueno lejano, solo retumbo | — | generado | propio | propia | 2026-10-30 |
 
-Los marcados como **generado** los sintetiza `audio_src/sintetizar_sfx.py` (ruido filtrado y
+Los marcados como **generado** los sintetizan `audio_src/sintetizar_sfx.py` y `sintetizar_truenos.py` (ruido filtrado y
 resonadores). Son originales del proyecto: sin licencia de terceros que rastrear, y
 reproducibles ejecutando el script.
 

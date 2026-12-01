@@ -43,6 +43,11 @@ uniform bool hojas_con_madera = false;
 // `desde`, donde se ven las hojas sueltas, que no dan sombra). Un modelo más simple para la sombra que
 // el que se ve: la sombra era lo más caro de la vegetación en el bosque (~1,6 de 5,2 ms, 24-10-2026).
 uniform bool sombra_cerca = false;
+// Los ramilletes giran cada tarjeta de hojas hacia la cámara principal (de perfil se veía que eran
+// planos, el usuario, 4-11-2026): 1 = de cara del todo, 0 = como se modeló. Solo en mallas que traen en
+// UV2 el desplazamiento de cada vértice en su tarjeta (`plantas_comun.Malla.desplazamiento`); las
+// frondas de las palmas y las hojas sueltas nacen de su tallo y no lo llevan (0).
+uniform float encarar = 0.0;
 
 varying vec3 tinte;
 varying float dist_planta;
@@ -58,10 +63,36 @@ float tramado(vec2 p) {
 }
 
 
+// La base de una tarjeta que sale solo de su normal: la misma que en `plantas_comun.Malla.desplazamiento`.
+void base_tarjeta(vec3 n, out vec3 l, out vec3 u) {
+	l = cross(vec3(0.0, 1.0, 0.0), n);
+	l = length(l) > 0.01 ? normalize(l) : vec3(1.0, 0.0, 0.0);
+	u = cross(n, l);
+}
+
+
 void vertex() {
 	// La instancia solo gira en vertical y escala igual en los tres ejes: la inversa es la
 	// traspuesta entre la escala al cuadrado.
 	es_hoja = COLOR.a >= 0.6 ? 1.0 : 0.0;
+	if (encarar > 0.0 && es_hoja > 0.5) {
+		// El centro de la tarjeta desde este vértice, y la tarjeta montada otra vez de cara a la cámara
+		// principal (también en el pase de sombra: la sombra es de lo que se ve).
+		vec3 l0, u0, l1, u1;
+		base_tarjeta(NORMAL, l0, u0);
+		vec3 c = VERTEX - l0 * UV2.x - u0 * UV2.y;
+		mat3 b0 = mat3(MODEL_MATRIX);
+		float e0 = length(b0[1]);
+		vec3 ojo_m = transpose(b0) * (MAIN_CAM_INV_VIEW_MATRIX[3].xyz - MODEL_MATRIX[3].xyz) / (e0 * e0);
+		vec3 a_cam = normalize(ojo_m - c);
+		vec3 n0 = dot(NORMAL, a_cam) < 0.0 ? -NORMAL : NORMAL;
+		vec3 n1 = normalize(mix(n0, a_cam, encarar));
+		base_tarjeta(n1, l1, u1);
+		VERTEX = c + l1 * UV2.x + u1 * UV2.y;
+		NORMAL = n1;
+		TANGENT = l1;
+		BINORMAL = u1;
+	}
 	// En el pase de sombra la cámara no es la principal (es la luz).
 	pase_sombra = distance(INV_VIEW_MATRIX[3].xyz, MAIN_CAM_INV_VIEW_MATRIX[3].xyz) > 0.5 ? 1.0 : 0.0;
 	bool sin_desde = sombra_cerca && pase_sombra > 0.5;

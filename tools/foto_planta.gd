@@ -7,6 +7,12 @@ extends Node3D
 ##
 ## Con `cerca`, solo de cerca y con el material del JUEGO (`Vegetacion.material_hojas`, con su luz de
 ## esfera y su meneo) sobre un suelo de arena: la copa desde un lado y una ramita a un metro.
+##
+## Con `palmas`, el cocotero y la palma real con el material del juego: enteras y la copa de cerca. Con
+## `ceiba`, igual con la ceiba: su modelo de ramilletes y el de hojas sueltas.
+##
+## Con `encarar`, los ramilletes de las cuatro plantas con ramas como se ven desde un barco, arriba con
+## las tarjetas como se modelaron y abajo giradas hacia la cámara (`encarar`).
 
 const ESPECIES := ["mangle", "selva", "matorral"]
 const LADO := 600
@@ -37,6 +43,22 @@ func _ready() -> void:
 	cam.current = true
 	if cerca:
 		await _de_cerca(cam, salida)
+		return
+	if "encarar" in args:
+		await _encarar(cam, salida)
+		return
+	if "palmas" in args or "ceiba" in args:
+		var veg := load("res://assets/islas/vegetacion.tres") as Vegetacion
+		veg.preparar()
+		var piezas := [[veg.malla(Vegetacion.PALMERA), veg.material_planta(Vegetacion.PALMERA)],
+			[veg.malla(Vegetacion.PALMA_REAL), veg.material_planta(Vegetacion.PALMA_REAL)]]
+		if "ceiba" in args:
+			# El de ramilletes, sin su `desde` (en el juego empieza donde acaban las hojas sueltas).
+			var ramilletes := veg.material_planta(Vegetacion.CEIBA).duplicate() as ShaderMaterial
+			ramilletes.set_shader_parameter("desde", 0.0)
+			piezas = [[veg.malla(Vegetacion.CEIBA), ramilletes],
+				[veg.malla_hojas(Vegetacion.CEIBA), veg.material_hojas(Vegetacion.CEIBA)]]
+		await _lado_a_lado(cam, salida, piezas)
 		return
 	var hoja := Image.create(LADO * ESPECIES.size(), LADO * 3, false, Image.FORMAT_RGBA8)
 	for i in ESPECIES.size():
@@ -126,6 +148,41 @@ func _de_cerca(cam: Camera3D, salida: String) -> void:
 	get_tree().quit()
 
 
+## Cada `[malla, material]` de `piezas` en una columna, de lado: entera (fila de arriba) y la copa de
+## cerca, desde algo más abajo.
+func _lado_a_lado(cam: Camera3D, salida: String, piezas: Array) -> void:
+	const L := 800
+	get_window().size = Vector2i(L, L)
+	var hoja := Image.create(L * piezas.size(), L * 2, false, Image.FORMAT_RGBA8)
+	for i in piezas.size():
+		var inst := MeshInstance3D.new()
+		inst.mesh = piezas[i][0]
+		inst.material_override = piezas[i][1]
+		add_child(inst)
+		var caja := inst.mesh.get_aabb()
+		var tam := maxf(caja.size.y, maxf(caja.size.x, caja.size.z))
+		for fila in 2:
+			cam.fov = 40.0
+			if fila == 0:
+				cam.global_position = Vector3(tam * 1.45, caja.size.y * 0.5, tam * 0.4)
+				cam.look_at(Vector3(0, caja.size.y * 0.5, 0))
+			else:
+				var copa := Vector3(0, caja.end.y - caja.size.x * 0.35, 0)
+				cam.global_position = copa + Vector3(caja.size.x * 1.1, -caja.size.x * 0.25, caja.size.x * 0.3)
+				cam.look_at(copa)
+			for k in 10:
+				await get_tree().process_frame
+			await RenderingServer.frame_post_draw
+			var img := get_viewport().get_texture().get_image()
+			img.resize(L, L)
+			img.convert(Image.FORMAT_RGBA8)
+			hoja.blit_rect(img, Rect2i(0, 0, L, L), Vector2i(i * L, fila * L))
+		inst.queue_free()
+	hoja.save_png(salida)
+	print("foto_planta: ", salida)
+	get_tree().quit()
+
+
 ## La misma malla sin las hojas (meneo >= 0,6 en el alfa del color): solo la madera.
 func _solo_madera(m: Mesh) -> ArrayMesh:
 	var st := SurfaceTool.new()
@@ -147,3 +204,38 @@ func _solo_madera(m: Mesh) -> ArrayMesh:
 				st.add_vertex(v[ix[t + k]])
 		st.commit(am)
 	return am
+
+
+func _encarar(cam: Camera3D, salida: String) -> void:
+	const L := 700
+	get_window().size = Vector2i(L, L)
+	var veg := load("res://assets/islas/vegetacion.tres") as Vegetacion
+	veg.preparar()
+	var especies := [Vegetacion.MANGLE, Vegetacion.SELVA, Vegetacion.MATORRAL, Vegetacion.CEIBA]
+	var hoja := Image.create(L * especies.size(), L * 2, false, Image.FORMAT_RGBA8)
+	for i in especies.size():
+		var e: int = especies[i]
+		var inst := MeshInstance3D.new()
+		inst.mesh = veg.malla(e)
+		add_child(inst)
+		var caja := inst.mesh.get_aabb()
+		var tam := maxf(caja.size.y, maxf(caja.size.x, caja.size.z))
+		cam.fov = 40.0
+		cam.global_position = Vector3(tam * 1.9, 2.0, tam * 0.9)
+		cam.look_at(Vector3(0, caja.size.y * 0.5, 0))
+		for fila in 2:
+			var mat := veg.material_planta(e).duplicate() as ShaderMaterial
+			mat.set_shader_parameter("desde", 0.0)
+			mat.set_shader_parameter("encarar", float(fila))
+			inst.material_override = mat
+			for k in 10:
+				await get_tree().process_frame
+			await RenderingServer.frame_post_draw
+			var img := get_viewport().get_texture().get_image()
+			img.resize(L, L)
+			img.convert(Image.FORMAT_RGBA8)
+			hoja.blit_rect(img, Rect2i(0, 0, L, L), Vector2i(i * L, fila * L))
+		inst.queue_free()
+	hoja.save_png(salida)
+	print("foto_planta: ", salida)
+	get_tree().quit()

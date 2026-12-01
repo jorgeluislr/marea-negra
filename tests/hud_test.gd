@@ -34,6 +34,8 @@ static func correr(m: MarcoPruebas, arbol: SceneTree) -> void:
 		await _bateria(m, arbol, b, hud)
 	if m.escenario("danos"):
 		await _danos(m, arbol, b, hud)
+	if m.escenario("a_pie"):
+		await _rosa_a_pie(m, arbol, b, hud)
 
 
 static func _hud(arbol: SceneTree) -> Node:
@@ -333,3 +335,68 @@ static func _tono(c: Color) -> String:
 	if h < 170.0:
 		return "verde"
 	return "otro"
+
+
+# A pie la rosa es la del PERSONAJE: la aguja da hacia dónde mira, y no la proa. Se le hace girar
+# con el ratón, como lo haría el jugador, dos veces y a rumbos lejos de la proa para que una aguja
+# que siguiera en el barco no pase por casualidad. Al caer al agua lejos del barco aparece en el aro
+# la marca que dice por dónde queda y a cuántos metros; y al volver al timón todo vuelve al barco.
+static func _rosa_a_pie(m: MarcoPruebas, arbol: SceneTree, b: Node3D, hud: Node) -> void:
+	await UtilesPruebas.al_timon(arbol)
+	b.call("set_ancla", true)
+	var rosa := hud.get_node("Rosa")
+	var aguja := rosa.get_node("AgujaRumbo") as Control
+	var lectura := rosa.get_node("Lectura") as Label
+	await UtilesPruebas.tecla(arbol, KEY_F)
+	for i in 30:
+		await arbol.physics_frame
+	var j := b.get("_jugador") as Node3D
+	if not m.comprobar(j != null, "el personaje baja a cubierta con F"):
+		return
+	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	for vuelta in 2:
+		# 1,9 rad por vuelta con la sensibilidad del personaje (0,003 rad por píxel).
+		var e := InputEventMouseMotion.new()
+		e.relative = Vector2(-630.0, 0.0)
+		Input.parse_input_event(e)
+		for i in 5:
+			await arbol.process_frame
+		var rj := _rumbo(j)
+		m.mayor_que(_dif_angular(rj, _rumbo(b)), 45.0,
+			"el personaje mira lejos de la proa (vuelta %d, grados)" % vuelta)
+		m.menor_que(_dif_angular(aguja.rotation_degrees, rj), 1.0,
+			"a pie, la aguja da el rumbo del personaje y no el del barco (vuelta %d)" % vuelta,
+			"aguja %.1f°, personaje %.1f°, proa %.1f°" % [fposmod(aguja.rotation_degrees, 360.0),
+				rj, _rumbo(b)])
+	var marca := rosa.get_node_or_null("MarcaBarco") as Control
+	if m.comprobar(marca != null, "la rosa tiene la marca del barco"):
+		m.comprobar(not marca.is_visible_in_tree(), "a bordo, la marca del barco no se enseña")
+
+	# Al agua y a 180 m del barco, al sudoeste. Quieto, para que la posición no cambie entre leerla y
+	# comprobarla.
+	b.call("hombre_al_agua", j)
+	j.set_physics_process(false)
+	var lejos := Vector3(-140.0, 0.0, 113.0)
+	j.global_position = b.global_position + lejos + Vector3.UP * (Oleaje.nivel - b.global_position.y)
+	for i in 5:
+		await arbol.process_frame
+	var hacia := -lejos
+	var demora := fposmod(rad_to_deg(atan2(hacia.x, -hacia.z)), 360.0)
+	if marca != null:
+		m.comprobar(marca.is_visible_in_tree(), "fuera del barco, la rosa enseña por dónde queda")
+		m.menor_que(_dif_angular(marca.rotation_degrees, demora), 1.0,
+			"y la marca apunta al barco", "marca %.1f°, barco al %.1f°"
+			% [fposmod(marca.rotation_degrees, 360.0), demora])
+	var metros := Vector2(lejos.x, lejos.z).length()
+	m.comprobar(lectura.text.contains("%d m" % int(roundf(metros))),
+		"y la lectura dice a cuántos metros", "'%s', a %.0f m" % [lectura.text, metros])
+
+	await UtilesPruebas.tecla(arbol, KEY_F)
+	for i in 10:
+		await arbol.process_frame
+	m.menor_que(_dif_angular(aguja.rotation_degrees, _rumbo(b)), 1.0,
+		"al volver al timón, la aguja vuelve al rumbo del barco",
+		"aguja %.1f°, proa %.1f°" % [fposmod(aguja.rotation_degrees, 360.0), _rumbo(b)])
+	if marca != null:
+		m.comprobar(not marca.is_visible_in_tree(), "y la marca del barco se va")
+	b.call("set_ancla", false)

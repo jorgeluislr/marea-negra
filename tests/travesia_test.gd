@@ -135,7 +135,7 @@ static func _distancia(m: MarcoPruebas, arbol: SceneTree, b: Node3D) -> void:
 	m.mayor_que(r1.x, 1.0, "a ×1 el barco navega (m/s reales)", det)
 	m.casi(r4.x / maxf(r1.x, 0.01), 4.0, 0.6, "a ×4 recorre 4 veces la distancia por segundo real",
 		det)
-	m.casi(r4.y / maxf(r1.y, 1e-9), 4.0, 0.3, "y el calendario avanza 4 veces más", det)
+	m.casi(r4.y / maxf(r1.y, 1e-9), 1.0, 0.1, "y el calendario va igual: el día dura lo mismo", det)
 	m.casi(r4.z, 4.0, 0.3, "el juego corre a ×4 sin perder pasos (s de juego por s real)",
 		"%.2f" % r4.z)
 

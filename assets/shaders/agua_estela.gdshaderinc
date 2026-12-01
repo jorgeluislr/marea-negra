@@ -53,15 +53,21 @@ float _estela_semimanga() {
 // del barco que usan el relieve fino y la espuma de las crestas (`_marco_viento`): con él, el dibujo
 // dependía de dónde estuviera el barco de verdad, y `mundo` / "la estela es tan ancha como el casco"
 // —que monta un rastro sintético— pasó de 0,794 a 0,635 según dónde hubiera navegado antes.
-global uniform vec2 origen_mundo;
+// (Declarado en `agua_detalle.gdshaderinc`, que se incluye antes: el agua somera también lo usa.)
 
 
-// Encaje de espuma: venas de ruido (`1 − |n|`), con huecos; `relleno` de 0 a 1 las cierra.
+// Encaje de espuma: el MISMO dibujo de burbujas que la espuma del mar (`espuma_tex`, de
+// `blender_src/espuma_textura.py`), en coordenadas del mundo; `relleno` de 0 a 1 cierra los huecos (el
+// agua recién batida junto al casco es casi toda blanca). Hasta el 14-11-2026 llevaba su propio encaje de
+// venas de ruido, y el usuario la vio "como antes" al lado de la espuma nueva. `mod(origen, 700)`: 700 m
+// son 100 vueltas de la tesela de 7 m y 200 de la de 3,5, así que no salta al recentrar el origen.
 float _estela_encaje(vec2 p, float relleno) {
-	vec2 m = p + origen_mundo;
-	float v1 = 1.0 - 2.0 * abs(ruido_d(m * 0.9 + vec2(17.1, 3.3)).x);
-	float v2 = 1.0 - 2.0 * abs(ruido_d(m * 2.3 + vec2(5.7, 61.9)).x);
-	return smoothstep(mix(0.6, 0.15, relleno), 0.9, 0.6 * v1 + 0.4 * v2);
+	vec2 m = p + mod(origen_mundo, 700.0);
+	float t = max(ESPUMA_LEE(m / ESPUMA_TESELA), 0.5 * ESPUMA_LEE(m / 3.5 + vec2(0.37, 0.61)));
+	// La textura deja más agua entre burbujas que las venas de antes: con el umbral alto, la estela se
+	// quedaba en 1,33 m de banda para 2,4 de manga y con la mitad de blanco junto al casco.
+	float base = smoothstep(mix(0.2, 0.0, relleno), mix(0.6, 0.3, relleno), t);
+	return mix(base, 1.0, 0.35 * relleno);
 }
 
 

@@ -1,7 +1,9 @@
 extends Node
 ## Reloj y calendario del juego (autoload "Calendario").
 ##
-## El tiempo de juego corre a 60 veces el real: un día dura 24 minutos. La fecha es gregoriana
+## Un día dura 30 minutos reales, a cualquier velocidad de travesía: el reloj NO sigue a la T. Con
+## el mapa a 1/12, navegar con la T a ×4 hace cundir los nudos de la corredera en la carta lo que en
+## el mar de verdad; a ×1 (maniobra, combate) el barco anda un cuarto de eso. La fecha es gregoriana
 ## (la de España y sus Indias desde 1582) y una partida nueva empieza el 1 de marzo de 1715, en
 ## plena edad de oro pirata.
 ##
@@ -17,7 +19,7 @@ const INICIO := Vector3i(1715, 3, 1)
 ## Hora a la que empieza una partida nueva.
 const HORA_INICIO := 8.0
 ## Segundos reales que dura un día de juego.
-const SEGUNDOS_POR_DIA := 1440.0
+const SEGUNDOS_POR_DIA := 1800.0
 ## Cada cuánto se guarda mientras se juega, en segundos reales. Además se guarda al salir.
 const GUARDAR_CADA := 30.0
 
@@ -32,7 +34,9 @@ func _ready() -> void:
 
 
 func _process(delta: float) -> void:
-	avanzar(delta)
+	# `delta` va escalado por `time_scale`; con el tiempo congelado (0) es 0 y no hay nada que dividir.
+	if Engine.time_scale > 0.0:
+		avanzar(delta / Engine.time_scale)
 	if persistente:
 		_desde_guardado += delta
 		if _desde_guardado >= GUARDAR_CADA:

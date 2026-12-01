@@ -230,6 +230,38 @@ procesado (`tools/procesar_iconos_hud.gd`) solo quita el fondo, recorta y escala
 
 ---
 
+## Generaciones de Meshy sin suscripción activa — CC BY 4.0
+
+Desde noviembre de 2026 la suscripción de Meshy no está activa y se gastan los créditos que
+sobraron. Meshy liga la licencia al **plan que hay al generar**, no a los créditos, y no la indica
+ni en la generación ni en las imágenes. Mientras su soporte no diga otra cosa, todo lo generado así
+se trata como **plan gratuito → CC BY 4.0**: se permite el uso comercial **citando a Meshy en los
+créditos del juego**. Cada archivo generado así se anota aquí con su fila.
+
+| Original en `fuentes/crudo/` | Qué es | Fecha | Licencia |
+|---|---|---|---|
+| `materiales/meshy_revoco_ocre/Meshy_AI_ochre_plaster_texture_tile.png` | textura plana (Texto a imagen): revoco ocre con chorretones → **poblados**, capa 1 | 6-11-2026 | CC BY 4.0 |
+| `materiales/meshy_mamposteria/Meshy_AI_colonial_fort_stone_tile.png` | mampostería de fuerte → era la capa 2; sin usar desde el 29-11-2026 (vuelve `stone_wall`) | 6-11-2026 | CC BY 4.0 |
+| `materiales/meshy_teja_arabe/Meshy_AI_terracotta_roof_tile_texture.png` | teja árabe con musgo → capa 3 | 6-11-2026 | CC BY 4.0 |
+| `materiales/meshy_tejamanil/Meshy_AI_wood_shingles_roof_texture.png` | tejamanil → capa 4 (tejado de la casa de madera), repetible SIN mezcla con `blender_src/tejamanil.py` | 6-11-2026 | CC BY 4.0 |
+| `materiales/meshy_revoco_cal/Meshy_AI_white_limewash_texture_tile.png` | encalado → capa 6 (casa blanca, iglesia, marcos) | 6-11-2026 | CC BY 4.0 |
+| `materiales/meshy_bajo_mixto/Meshy_AI_rubble_masonry_texture_tile.png` | mampostería con ladrillo → capa 7 (bajo de casa_a) | 6-11-2026 | CC BY 4.0 |
+| `materiales/meshy_tablas_pintadas/Meshy_AI_weathered_wood_planks_tile.png` | tablas pintadas de verde → capa 8 (casa_c) | 6-11-2026 | CC BY 4.0 |
+| `materiales/meshy_contraventana/Meshy_AI_colonial_shutter_texture.png` | contraventana entera con goznes → capa 9 (hojas de contraventanas) | 6-11-2026 | CC BY 4.0 |
+| `materiales/meshy_puerta/Meshy_AI_colonial_door_exterior_ring.png` | puerta de tablas verde con aldaba de anilla, cara de FUERA → capa 12 (`textura_meshy.py ... unica`) | 8-11-2026 | CC BY 4.0 |
+| `materiales/meshy_puerta/Meshy_AI_colonial_door_texture.png` | la misma puerta con manilla y pestillo, cara de DENTRO → capa 13 (`... unica espejo`) | 8-11-2026 | CC BY 4.0 |
+| `materiales/meshy_testa_teja/Meshy_AI_barrel_tile_cross_section.png_nobg.png` | boca de una teja árabe, fondo quitado en Meshy → capa 11 (banda de bocas del alero y del caballete, montada con `blender_src/testa_teja.py`: cobija ∩ y canal ∪ volteada) | 7-11-2026 | CC BY 4.0 |
+
+Crédito: «Generado con Meshy (meshy.ai) – CC BY 4.0 License».
+
+Los originales llevan su `Zone.Identifier`. `blender_src/textura_meshy.py` los hace repetibles (salvo
+la contraventana), saca normales y ARM de la luminancia y deja las de 2K junto al original y las de 1K
+en `assets/textures/poblados/meshy_*`. Desde el 6-11-2026 los poblados usan estas; de Poly Haven solo
+quedan `weathered_planks` (capa 5) y, desde el 29-11-2026, `stone_wall` (capa 2, baldosa de 5 m). Las 1K de
+`plastered_wall` y `clay_roof_tiles_02/03` siguen en `assets/textures/poblados/` sin usar.
+
+---
+
 ## Materiales de textura — CC0 de terceros
 
 A diferencia de los barcos y los props, que salen de Meshy, estos son **texturas PBR en mosaico**
@@ -249,10 +281,29 @@ de dónde salió un fichero, y una cadena de propiedad solo vale si está escrit
 | `weathered_brown_planks` | [Poly Haven](https://polyhaven.com/a/weathered_brown_planks) | Dimitrios Savva, Rico Cilliers | 1,8 × 1,8 m | descartada: retícula de juntas |
 | `washed_grey_oak_veneer` | [Poly Haven](https://polyhaven.com/a/washed_grey_oak_veneer) | Poly Haven | 1,0 × 1,0 m | descartada dos veces: como color por falta de contraste, y como relieve por lo mismo — se probó en el casco y quitaba el detalle |
 | `hessian_380` | [Poly Haven](https://polyhaven.com/a/hessian_380) | colormass (fotografía), Rico Cilliers (proceso) | 0,2739 × 0,2738 m | **velas** (`lona_vela`): la trama del paño. Se usa **recoloreada** — se le toma la luminancia y se multiplica por nuestro blanco amarillado, así que del original queda el tejido y no el marrón de yute |
-| `palm_bark` | [Poly Haven](https://polyhaven.com/a/palm_bark) | Charlotte Baglioni | 1,86 × 1,86 m | **cocotero** de la vegetación (`blender_src/palmera.py`): tronco |
+| `palm_bark` | [Poly Haven](https://polyhaven.com/a/palm_bark) | Charlotte Baglioni | 1,86 × 1,86 m | **cocotero** y **palma real** de la vegetación (`blender_src/palmera.py`): tronco; en la palma real, recoloreada al gris pálido de su imagen |
 | `trident_maple_bark` | [Poly Haven](https://polyhaven.com/a/trident_maple_bark) | Charlotte Baglioni | 1,8 × 1,8 m | **mangle** (`blender_src/plantas.py`): tronco, ramas y raíces |
 | `bark_brown_01` | [Poly Haven](https://polyhaven.com/a/bark_brown_01) | Rob Tuytel | 1,0 × 1,0 m | **caoba** (selva): fuste y ramas |
-| `bark_platanus` | [Poly Haven](https://polyhaven.com/a/bark_platanus) | Dimitrios Savva | 1,5 × 1,5 m | **uva de playa** (matorral): tallos |
+| `bark_platanus` | [Poly Haven](https://polyhaven.com/a/bark_platanus) | Dimitrios Savva | 1,5 × 1,5 m | **uva de playa** (matorral): tallos; y **ceiba**: fuste, aletas y ramas, recoloreada a su gris |
+| `almacigo_bark` | Meshy (generación propia, plan de pago: `Meshy_AI_gumbo_limbo_bark_texture.png`) | — | 1,0 × 1,0 m | **almácigo** (`blender_src/plantas.py`): tronco y ramas, con sus propios colores. Hecha repetible y con normales sacadas de su luminancia por `blender_src/textura_meshy.py` |
+| `sand_03` | [Poly Haven](https://polyhaven.com/a/sand_03) | Charlotte Baglioni | 2 × 2 m | **terreno** (`tierra.gdshader`): arena seca de cerca, desde el 29-10-2026. Es oscura: el shader le fija el color medio (`color_arena`) |
+| `aerial_beach_02` | [Poly Haven](https://polyhaven.com/a/aerial_beach_02) | Rob Tuytel | 20 × 20 m | **terreno**: playa grande encima de la arena seca y de la mojada (ondulaciones, manchas y huellas de lejos) |
+| `sand_01` | [Poly Haven](https://polyhaven.com/a/sand_01) | Rob Tuytel | 1,5 × 1,5 m | **terreno**: arena seca hasta el 29-10-2026, sustituida por `sand_03` (su baldosa se reconocía); de ella sale el color medio de la arena |
+| `sand_02` | [Poly Haven](https://polyhaven.com/a/sand_02) | Charlotte Baglioni | 2,14 × 2,14 m | descartada para la arena: más oscura y con más grava que `sand_03` (en `fuentes/crudo/materiales/`) |
+| `damp_beach_sand_02` | [Poly Haven](https://polyhaven.com/a/damp_beach_sand_02) | Dimitrios Savva | 1,87 × 1,87 m | **terreno**: arena mojada de la orilla |
+| `coral_ground_02` | [Poly Haven](https://polyhaven.com/a/coral_ground_02) | Rob Tuytel | 2 × 2 m | **terreno**: fondo bajo el agua |
+| `red_laterite_soil_stones` | [Poly Haven](https://polyhaven.com/a/red_laterite_soil_stones) | Amal Kumar | 2 × 2 m | **terreno**: tierra roja de las cuestas |
+| `forest_leaves_02` | [Poly Haven](https://polyhaven.com/a/forest_leaves_02) | Rob Tuytel | 3 × 3 m | **terreno**: hojarasca bajo la selva |
+| `dark_rock` | [Poly Haven](https://polyhaven.com/a/dark_rock) | Amal Kumar | 2,42 × 2,42 m | **terreno**: roca de las pendientes altas |
+| `coast_land_rocks_01` | [Poly Haven](https://polyhaven.com/a/coast_land_rocks_01) | Rob Tuytel, Rico Cilliers | 20 × 20 m | **terreno**: roca de costa |
+| `plastered_wall` | [Poly Haven](https://polyhaven.com/a/plastered_wall) | Amal Kumar | 2 × 2 m | **sin usar desde el 6-11-2026** (sustituida por la de Meshy, como las tres siguientes). Era **poblados** (`poblado.gdshader`, capa revoco): muros encalados, teñidos con la paleta de la nación. Esta y las cuatro siguientes, descargadas el 6-11-2026 a 1K para el juego (`assets/textures/poblados/`) y a 2K en `fuentes/crudo/materiales/` |
+| `stone_wall` | [Poly Haven](https://polyhaven.com/a/stone_wall) | Charlotte Baglioni (fotografía), Dario Barresi (proceso) | 2 × 2 m | **poblados**, capa piedra: mampostería del fuerte, la torre, el almacén y los zócalos; piedras 2,5 veces mayores que las de la ficha |
+| `clay_roof_tiles_02` | [Poly Haven](https://polyhaven.com/a/clay_roof_tiles_02) | Amal Kumar | 2,5 × 2,5 m | **poblados**, capa teja; ampliada por `blender_src/teja_poly.py` a una columna por canal del relieve como `poly_teja_arabe` (alternativa a la de Meshy, en `tools/ver_edificios.tscn` con T) |
+| `clay_roof_tiles_03` | [Poly Haven](https://polyhaven.com/a/clay_roof_tiles_03) | Amal Kumar | 2,6 × 2,6 m | **poblados**, capa tablilla (tejado de las casas de madera), teñida de gris |
+| `weathered_planks` (poblados) | la misma de arriba | — | 2 × 2 m | **poblados**, capa 5: entablado bajo el alero |
+| `rough_wood` (poblados) | la misma del mástil | Rob Tuytel | 1 × 1 m | **poblados**, capa 10 (desde el 7-11-2026): tablones y vigas del muelle, cada tablón con su veta; reducida a 1K en `assets/textures/poblados/` |
+| `Grass004` | [ambientCG](https://ambientcg.com/view?id=Grass004) | Lennart Demes (ambientCG) | ~2 × 2 m | **terreno**: hierba |
+| `coral_gravel`, `sandstone_cracks`, `mossy_rock`, `terrain_red_01`, `dry_ground_01`, `rocky_terrain` | Poly Haven | varios | — | descargadas el 28-10-2026 para el terreno, aún sin usar (en `fuentes/crudo/materiales/`) |
 
 Las cuatro cortezas de la vegetación (descargadas el 23-10-2026, color y normal a 2K) se usan
 **recoloreadas** como la lona: su luminancia relativa sobre el color medio de la corteza en la imagen
@@ -364,5 +415,6 @@ Basta una pantalla de créditos que los muestre.
 - Tripo, Terms of Service — **pendiente de leer y transcribir** la cláusula de propiedad de las
   salidas para plan de pago: https://www.tripo3d.ai/
 - Poly Haven, licencia CC0 de todos sus assets: https://polyhaven.com/license
+- ambientCG, licencia CC0 de todos sus assets: https://docs.ambientcg.com/license/
 
 No constituye asesoramiento legal. Es el registro de lo verificado en los términos publicados.

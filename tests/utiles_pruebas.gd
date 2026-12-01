@@ -524,6 +524,41 @@ static func oleaje_del_shader(arbol: SceneTree, puntos: PackedVector2Array,
 	return salida
 
 
+## Lo mismo que `oleaje_del_shader()`, pero sobre una rejilla de `lado` × `lado` puntos que
+## empieza en `origen` con `paso` metros: un píxel por punto, decenas de miles de una vez. Para
+## medir fracciones pequeñas del mar, que con 64 puntos por pasada no salen.
+static func rejilla_del_shader(arbol: SceneTree, lado: int, origen: Vector2, paso: float,
+		modo := 0, dist := 0.0, huella := 0.01) -> PackedFloat32Array:
+	var mat := ShaderMaterial.new()
+	mat.shader = load("res://tools/espejo_oleaje.gdshader")
+	Oleaje.aplicar(mat)
+	mat.set_shader_parameter("modo", modo)
+	mat.set_shader_parameter("dist", dist)
+	mat.set_shader_parameter("huella", huella)
+	mat.set_shader_parameter("rejilla_origen", origen)
+	mat.set_shader_parameter("rejilla_paso", paso)
+	var vp := SubViewport.new()
+	vp.size = Vector2i(lado, lado)
+	vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	var rect := ColorRect.new()
+	rect.size = Vector2(lado, lado)
+	rect.material = mat
+	vp.add_child(rect)
+	arbol.root.add_child(vp)
+	await RenderingServer.frame_post_draw
+	await RenderingServer.frame_post_draw
+	var img := vp.get_texture().get_image()
+	img.convert(Image.FORMAT_RGBA8)
+	var datos := img.get_data()
+	var salida := PackedFloat32Array()
+	salida.resize(lado * lado)
+	for k in lado * lado:
+		var v := (float(datos[k * 4]) + float(datos[k * 4 + 1]) / 255.0) / 255.0
+		salida[k] = (v - 0.5) * ESPEJO_RANGO
+	vp.queue_free()
+	return salida
+
+
 ## Cuánto paño ha pasado al otro lado de los obenques: {pasados, total, az_vela, az_obenque}.
 ##
 ## La vela de cangreja y los obenques nacen del MISMO eje —el mástil—, así que basta comparar

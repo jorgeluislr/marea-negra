@@ -24,7 +24,9 @@ extends Resource
 ## que el shader de tierra pone la roca), más un ruido de manchas que es idéntico aquí y en el shader:
 ## un hash entero de 32 bits, no `sin()`, que en la tarjeta da otros decimales.
 
-enum { PALMERA, MANGLE, SELVA, MATORRAL }
+enum { PALMERA, MANGLE, SELVA, MATORRAL, PALMA_REAL, CEIBA, ALMACIGO, CACTUS, MAGUEY, PLATANO, CANA }
+## Cuántas especies hay: las columnas del atlas de impostores y los materiales por especie.
+const ESPECIES := 11
 
 ## Tamaño de las plantas respecto a las reales. El mapa está a 1/12 y el barco a 1:1: a escala real
 ## una palmera de 10 m es un cuarto del monte de Tortola (43 m). Es un número de vista, se cambia sin
@@ -40,9 +42,21 @@ enum { PALMERA, MANGLE, SELVA, MATORRAL }
 @export var pendiente_max := 0.3
 ## Pendiente a partir de la cual la selva da paso al matorral.
 @export var pendiente_matorral := 0.18
-## Manglar: solo en lo más bajo y llano de la orilla.
-@export var cota_mangle := 1.6
-@export var pendiente_mangle := 0.02
+## La playa: donde `tierra.gdshader` pinta arena (su `cota_arena`, con el mismo quiebre de ruido, ver
+## `arena_en`). Ahí, y solo ahí, salen las palmeras y la uva de playa (el usuario, 14-11-2026: "no
+## deberían estar lejos, en zonas de hierba").
+@export var cota_playa := 1.8
+## Y a menos de esto del agua (m): la tierra baja de más adentro también se pinta de arena (a 1/12 en
+## altura, en Anegada el 40 % de la isla), y ahí no van palmeras sino manglar (14-11-2026).
+@export var ancho_playa := 40.0
+## Manglar: en lo bajo y llano de la costa DETRÁS de la playa, no en la orilla (el usuario, 14-11-2026).
+@export var cota_mangle := 4.0
+@export var pendiente_mangle := 0.03
+## Las AGRUPACIONES (el usuario, 14-11-2026): el manglar es una masa que no se cruza. Árboles de verdad solo
+## en una franja de `borde_agrupacion` m desde su linde, la que se ve desde fuera, y uno en cada tramo de la
+## linde del interior; dentro, ningún modelo, sino IMÁGENES de mangle (impostores que se ven también de
+## cerca); y unos MUROS invisibles en esa linde que no dejan entrar.
+@export var borde_agrupacion := 12.0
 ## Probabilidad de que un candidato tenga planta, por especie.
 @export var prob_palmera := 0.30
 ## Uva de playa en la orilla, entre las palmeras, que es donde crece. Además de la de lo empinado
@@ -53,6 +67,32 @@ enum { PALMERA, MANGLE, SELVA, MATORRAL }
 ## La selva va en manchas: de `prob_selva_min` a `prob_selva_max` según el ruido.
 @export var prob_selva_min := 0.15
 @export var prob_selva_max := 0.75
+## Palma real (*Roystonea*, desde el 3-11-2026): en lo ABIERTO de las laderas, donde la selva es rala, con
+## la parte de la tirada que la selva no usa. Así ninguna planta de las que ya había cambia de sitio.
+@export var prob_palma_real := 0.06
+## Ceiba: árboles grandes y SUELTOS en lo llano y abierto, la sabana (el usuario, 14-11-2026; hasta entonces
+## iba dentro de la selva espesa), con la parte de la tirada que no usa nadie, y sin plantas a menos de
+## `claro_ceiba` m alrededor ("con poca vegetación cerca").
+@export var prob_ceiba := 0.01
+@export var pendiente_ceiba := 0.05
+@export var claro_ceiba := 12.0
+## Almácigo (desde el 4-11-2026): en las laderas secas, donde la selva es rala, mezclado con la caoba, con
+## la parte de la tirada que no usa nadie (en la espesa, nada).
+@export var prob_almacigo := 0.05
+## Cactus de columna (desde el 5-11-2026): en las laderas empinadas y secas, con la parte de la tirada que
+## no usaba el matorral (que ya no sale en las laderas: es uva de playa, solo en la playa).
+@export var prob_cactus := 0.08
+## Maguey (desde el 5-11-2026): también en las laderas empinadas, con la parte que no usan ni el matorral
+## ni el cactus.
+@export var prob_maguey := 0.10
+## Plátano (desde el 5-11-2026): un cultivo, en un anillo de `anillo_platanos` m alrededor del círculo de
+## cada poblado (sus platanales), en lo llano y fuera de la playa (`especie_cultivo`).
+@export var prob_platano := 0.35
+@export var anillo_platanos := 60.0
+## Caña de azúcar (desde el 5-11-2026): los cañaverales, en un anillo de `anillo_canas` m por FUERA de los
+## platanales, más tupido (`prob_cana`).
+@export var prob_cana := 0.7
+@export var anillo_canas := 150.0
 ## Tamaño de las manchas del ruido, en metros.
 @export var celda_ruido := 90.0
 ## 150: medido el 24-10-2026 dentro del bosque de Tortola (`presupuesto_mundo -- vegetacion bosque`), junto
@@ -72,13 +112,20 @@ enum { PALMERA, MANGLE, SELVA, MATORRAL }
 ## (`aplicar_calidad`): las que quedan son las MISMAS que con todas, menos, no otras —se aclara por un
 ## hash del candidato, sin sacar números al azar de más—. En el bosque, la mitad ahorra 2,4 ms de GPU.
 var densidad := 1.0
+## Plantas de los poblados (absolutas): dentro no crece nada. Las pone el `GestorTierra` antes de sembrar
+## (`poner_claros`), a partir de `Asentamiento.planta()`.
+var claros: Array[PackedVector2Array] = []
+var _cajas_claros: Array[Rect2] = []
+## Los mismos claros como círculos (x, z, radio), para la copa lejana de `tierra.gdshader`.
+var _circulos_claros := PackedVector4Array()
+const CLAROS_MAX := 8
 ## Cuánto se ilumina la copa como una esfera (0 = cada hoja según su plano, 1 = toda la copa como una
 ## bola). Con las hojas planas, la copa se veía hecha de trozos con luces sin orden.
 @export var esfera := 0.6
 ## Metros en los que una planta pasa de malla a impostor (o de con sombra a sin ella), fundiéndose
 ## planta a planta en el shader con un tramado.
 @export var fundido := 20.0
-## Modelo de cada especie (PALMERA, MANGLE, SELVA, MATORRAL), un `.glb` con UNA malla a tamaño real,
+## Modelo de cada especie (PALMERA, MANGLE, SELVA, MATORRAL, PALMA_REAL, CEIBA), un `.glb` con UNA malla a tamaño real,
 ## el pie en el origen y en el alfa del color de vértice cuánto se mece cada vértice. Sin poner, el
 ## marcador provisional hecho aquí. La palmera la hace `blender_src/palmera.py`.
 @export var modelos: Array[PackedScene] = []
@@ -90,18 +137,18 @@ var densidad := 1.0
 ## Su mapa de normales, con la misma disposición que la textura (la corteza; las tarjetas, planas).
 @export var normales: Array[Texture2D] = []
 ## La imagen de impostor de cada especie: la planta de perfil, sin fondo, con el pie en el borde de
-## abajo (la de Meshy pasada por `blender_src/recortar_fondo.py`). Se juntan en un atlas de cuatro
-## columnas al preparar; la que falte se dibuja aquí.
+## abajo (la de Meshy pasada por `blender_src/recortar_fondo.py`). Se juntan en un atlas de una columna
+## por especie al preparar; la que falte se dibuja aquí.
 @export var impostores: Array[Texture2D] = []
 
 ## Alto y ancho reales de cada especie, en metros (a `escala` 1).
-const ALTO := [11.0, 5.0, 14.0, 2.5]
+const ALTO := [11.0, 5.0, 14.0, 2.5, 16.0, 22.0, 10.0, 4.0, 1.4, 4.0, 3.5]
 ## Ancho del impostor. Tiene que guardar con el alto la proporción de SU imagen, la que imprime
 ## `blender_src/recortar_fondo.py ... auto`: la columna del atlas (1:2) la aprieta y el plano la vuelve
 ## a abrir, así que solo sale sin estirar si las dos proporciones son la misma. Palmera 0,500; mangle
 ## 1,470 (con 8 m de ancho, como estaba, salía tres veces más ancho); selva (caoba) 1,271; matorral
-## (uva de playa) 1,777.
-const ANCHO := [5.5, 7.35, 17.8, 4.44]
+## (uva de playa) 1,777; palma real 0,490; ceiba 1,481; almácigo 1,369; cactus 0,546; maguey 1,523; plátano 0,737; caña 0,733.
+const ANCHO := [5.5, 7.35, 17.8, 4.44, 7.84, 32.58, 13.69, 2.18, 2.13, 2.95, 2.57]
 ## Columna del atlas de impostores, en píxeles.
 const COLUMNA := Vector2i(256, 512)
 ## 125 y no 250: el nodo se recorta por el centro de su parcela y lleva su media diagonal de holgura;
@@ -126,6 +173,10 @@ var _mallas_hojas: Array[Mesh] = []
 var _mat_impostor: ShaderMaterial
 var _mallas: Array[Mesh] = []
 var _impostor: Mesh
+## Radio del pie de cada especie en su modelo (m, sin `escala`): lo más lejos del eje que llega por debajo
+## de 0,3 m (las aletas de la ceiba, las raíces del mangle). Lo mide `preparar`.
+var _pies := PackedFloat32Array()
+const PIE_DEFECTO := 0.5
 
 
 ## Crea mallas y materiales. En el hilo principal, una vez.
@@ -137,16 +188,19 @@ func preparar() -> void:
 	_mat_impostor.shader = load("res://assets/shaders/vegetacion_impostor.gdshader")
 	_mat_impostor.set_shader_parameter("atlas", _atlas())
 	_mat_impostor.set_shader_parameter("fundido", fundido)
+	_mat_impostor.set_shader_parameter("especies", ESPECIES)
 	_mallas.clear()
+	_pies.clear()
 	_mat_planta.clear()
 	_mat_planta_lejos.clear()
 	_mat_hojas.clear()
 	_mallas_hojas.clear()
-	for e in 4:
+	for e in ESPECIES:
 		var m: Mesh = null
 		if e < modelos.size() and modelos[e] != null:
 			m = _malla_de(modelos[e])
 		_mallas.append(m if m != null else _malla_provisional(e))
+		_pies.append(_radio_pie(_mallas[e]))
 		var mat := ShaderMaterial.new()
 		mat.shader = sombreador
 		if e < texturas.size() and texturas[e] != null:
@@ -154,10 +208,10 @@ func preparar() -> void:
 		if e < normales.size() and normales[e] != null:
 			mat.set_shader_parameter("normales", normales[e])
 		mat.set_shader_parameter("fundido", fundido)
-		mat.set_shader_parameter("esfera", esfera if e != PALMERA else esfera * 0.6)
+		mat.set_shader_parameter("esfera", esfera if not es_palma(e) else esfera * 0.6)
 		mat.set_shader_parameter("centro_copa", _centro_copa(_mallas[e]))
 		# Las hojas de las plantas con ramas se mecen con su ramita (ver `vegetacion.gdshader`).
-		mat.set_shader_parameter("hojas_con_madera", e != PALMERA)
+		mat.set_shader_parameter("hojas_con_madera", not es_palma(e))
 		var mh: Mesh = null
 		if e < modelos_hojas.size() and modelos_hojas[e] != null:
 			mh = _malla_de(modelos_hojas[e])
@@ -166,11 +220,36 @@ func preparar() -> void:
 		var lejos := mat.duplicate() as ShaderMaterial
 		# De cerca la sombra la da este modelo (el de hojas sueltas no proyecta): ver `vegetacion.gdshader`.
 		mat.set_shader_parameter("sombra_cerca", mh != null)
+		# Los ramilletes giran sus tarjetas hacia la cámara si la malla trae cómo (UV2); las hojas
+		# sueltas no, que nacen de su ramita (ver `vegetacion.gdshader`).
+		var encara := 1.0 if _trae_encara(_mallas[e]) and not es_palma(e) else 0.0
+		mat.set_shader_parameter("encarar", encara)
+		lejos.set_shader_parameter("encarar", encara)
+		hojas.set_shader_parameter("encarar", 0.0)
 		_mat_planta.append(mat)
 		_mat_planta_lejos.append(lejos)
 		_mat_hojas.append(hojas)
 	_impostor = _quad()
 	_fijar_distancias()
+
+
+## Lo más lejos del eje que llega la malla por debajo de 0,3 m.
+static func _radio_pie(m: Mesh) -> float:
+	var r := 0.0
+	for s in m.get_surface_count():
+		for v in (m.surface_get_arrays(s)[Mesh.ARRAY_VERTEX] as PackedVector3Array):
+			if v.y < 0.3:
+				r = maxf(r, Vector2(v.x, v.z).length())
+	return r
+
+
+## Radio del pie en el mundo de una planta de la especie `e`, con su tamaño más grande.
+func radio_pie(e: int) -> float:
+	return (_pies[e] if e < _pies.size() else PIE_DEFECTO) * escala * 1.25
+
+
+static func _trae_encara(m: Mesh) -> bool:
+	return m != null and m.get_surface_count() > 0 and (m.surface_get_format(0) & Mesh.ARRAY_FORMAT_TEX_UV2) != 0
 
 
 ## Las distancias de cada tramo, en los materiales que ya hay.
@@ -298,12 +377,42 @@ func aplicar_a_tierra(m: ShaderMaterial) -> void:
 	m.set_shader_parameter("pendiente_max_plantas", pendiente_max)
 	m.set_shader_parameter("pendiente_matorral", pendiente_matorral)
 	m.set_shader_parameter("prob_palmera", prob_palmera + prob_uva_orilla)
-	m.set_shader_parameter("prob_matorral", prob_matorral)
+	m.set_shader_parameter("prob_matorral", prob_cactus + prob_maguey)
+	m.set_shader_parameter("cota_mangle", cota_mangle)
+	m.set_shader_parameter("pendiente_mangle", pendiente_mangle)
+	m.set_shader_parameter("prob_mangle", prob_mangle)
 	m.set_shader_parameter("prob_selva_min", prob_selva_min)
 	m.set_shader_parameter("prob_selva_max", prob_selva_max)
 	m.set_shader_parameter("celda_ruido", celda_ruido)
 	m.set_shader_parameter("plantas_desde", distancia_impostor - 300.0)
 	m.set_shader_parameter("plantas_hasta", distancia_impostor)
+	var c := _circulos_claros.duplicate()
+	c.resize(CLAROS_MAX)
+	m.set_shader_parameter("claros", c)
+	m.set_shader_parameter("n_claros", mini(_circulos_claros.size(), CLAROS_MAX))
+
+
+## Los poblados: dentro de cada polígono (absoluto) no se siembra, y la copa lejana deja un claro en su
+## círculo envolvente (x, z, radio). Hay que llamarlo ANTES de poblar celdas: lo ya sembrado no cambia.
+## La copa lejana solo admite `CLAROS_MAX`: más allá de ~2,5 km lo que tapa un claro es una mancha de
+## color, así que basta con los poblados más cercanos (TODO cuando haya más de ocho, elegirlos por
+## distancia al barco).
+func poner_claros(poligonos: Array[PackedVector2Array], circulos: PackedVector4Array) -> void:
+	claros = poligonos
+	_cajas_claros.clear()
+	for p in poligonos:
+		var caja := Rect2(p[0], Vector2.ZERO)
+		for q in p:
+			caja = caja.expand(q)
+		_cajas_claros.append(caja)
+	_circulos_claros = circulos
+
+
+func en_claro(p: Vector2) -> bool:
+	for i in claros.size():
+		if _cajas_claros[i].has_point(p) and Geometry2D.is_point_in_polygon(p, claros[i]):
+			return true
+	return false
 
 
 ## Todas las plantas de la celda `c`. Para un HILO: lee las alturas y monta los buffers.
@@ -331,6 +440,15 @@ func poblar(relieve: Relieve, c: Vector2i) -> Dictionary:
 	rng.seed = hash(c) ^ 0x5eed
 	var pts := PackedVector3Array()
 	var esp := PackedByteArray()
+	# El interior de la agrupación: imágenes de mangle (impostores que se ven también de cerca).
+	var interior := PackedVector3Array()
+	# Distancia al mar de cada nodo (en nodos) y hondura en la agrupación de manglar (0 fuera, 1 en la
+	# linde...).
+	var rejillas := _rejillas(relieve, c, h)
+	var mar: PackedByteArray = rejillas["mar"]
+	var hondo: PackedByteArray = rejillas["hondo"]
+	var hondo_ext: PackedByteArray = rejillas.get("hondo_ext", PackedByteArray())
+	var k_borde := int(ceil(borde_agrupacion / paso))
 	var n := int(celda / separacion)
 	for j in n:
 		for i in n:
@@ -344,34 +462,352 @@ func poblar(relieve: Relieve, c: Vector2i) -> Dictionary:
 			var alto := _altura(h, lado, paso, x, z)
 			if alto < cota_minima:
 				continue
+			if not claros.is_empty() and en_claro(esquina + Vector2(x, z)):
+				continue
 			var hx := _altura(h, lado, paso, x + paso, z) - _altura(h, lado, paso, x - paso, z)
 			var hz := _altura(h, lado, paso, x, z + paso) - _altura(h, lado, paso, x, z - paso)
 			var pend := 1.0 - Vector3(-hx, 4.0 * paso, -hz).normalized().y
-			var e := especie_en(alto, pend, ruido(esquina + Vector2(x, z)), tirada)
+			var e := especie_cultivo(esquina + Vector2(x, z), alto, pend, tirada)
+			if e < 0:
+				var abs_p := esquina + Vector2(x, z)
+				var al_mar := 1e9
+				if not mar.is_empty():
+					al_mar = mar[clampi(roundi(z / paso), 0, lado - 1) * lado + clampi(roundi(x / paso), 0, lado - 1)] * paso
+				e = especie_en(alto, pend, ruido(abs_p), tirada, arena_en(abs_p, alto), al_mar)
+			# La agrupación de manglar: en su franja de borde, un mangle en CADA candidato (una pared de
+			# árboles, no árboles sueltos); más adentro, ningún modelo: lo llenan las imágenes de
+			# mangle.
+			if not hondo.is_empty():
+				var hn := hondo[clampi(roundi(z / paso), 0, lado - 1) * lado + clampi(roundi(x / paso), 0, lado - 1)]
+				if hn > k_borde and (e == MANGLE or e < 0):
+					# Lo hondo, sin modelos: una imagen de mangle en cada candidato que sea zona, a la altura
+					# de las copas, detrás de la pared de los de verdad (el usuario, 14-11-2026: el techo
+					# plano solo se veía desde arriba como una alfombra).
+					if especie_en(alto, pend, 0.5, 0.0, arena_en(esquina + Vector2(x, z), alto),
+							mar[clampi(roundi(z / paso), 0, lado - 1) * lado + clampi(roundi(x / paso), 0, lado - 1)] * paso) == MANGLE:
+						interior.append(Vector3(x, alto - 0.05, z))
+					continue
+				if hn > 0 and hn <= k_borde and e < 0 and especie_en(alto, pend, 0.5, 0.0, arena_en(esquina + Vector2(x, z), alto),
+						mar[clampi(roundi(z / paso), 0, lado - 1) * lado + clampi(roundi(x / paso), 0, lado - 1)] * paso) == MANGLE:
+					e = MANGLE
 			if e < 0:
 				continue
-			pts.append(Vector3(x, alto, z))
+			# Con el pie ENTERRADO (el usuario, 14-11-2026: en las pendientes se veían las raíces y el tronco
+			# huecos por debajo): a la altura del suelo más bajo bajo todo su pie, y un poco más.
+			# Doce puntos en el borde del pie; entre uno y otro el suelo aún puede bajar algo, más cuanto más
+			# ancho es el pie (en Tortola, ceibas a 4 cm del suelo con 16 puntos y 5 cm de margen): el
+			# margen crece con él.
+			var rp := radio_pie(e)
+			var base := alto
+			for k in 12:
+				var a := TAU * k / 12.0
+				base = minf(base, _altura(h, lado, paso, x + rp * cos(a), z + rp * sin(a)))
+			# Si el pie llega a la junta con la vecina, el suelo de más allá no está en `h`: algo más hondo.
+			var junto := minf(minf(x, z), minf(celda - x, celda - z)) < rp
+			pts.append(Vector3(x, base - 0.05 - 0.03 * rp - (0.15 if junto else 0.0), z))
 			esp.append(e)
+	# Alrededor de cada ceiba, nada: es un árbol suelto en la sabana.
+	var ceibas: Array[Vector2] = []
+	for i in pts.size():
+		if esp[i] == CEIBA:
+			ceibas.append(Vector2(pts[i].x, pts[i].z))
+	if not ceibas.is_empty():
+		var pts2 := PackedVector3Array()
+		var esp2 := PackedByteArray()
+		for i in pts.size():
+			var libre := true
+			if esp[i] != CEIBA:
+				for c2 in ceibas:
+					if Vector2(pts[i].x, pts[i].z).distance_to(c2) < claro_ceiba:
+						libre = false
+						break
+			if libre:
+				pts2.append(pts[i])
+				esp2.append(esp[i])
+		pts = pts2
+		esp = esp2
 	r["puntos"] = pts
 	r["especies"] = esp
+	r["interior"] = interior
+	if not hondo.is_empty():
+		r["hondo"] = hondo
+		_linde(r, h, lado, paso, hondo_ext, k_borde)
+		# Los mangles de la linde del interior, enterrados como los demás.
+		var linde: PackedVector2Array = r.get("linde", PackedVector2Array())
+		var rp := radio_pie(MANGLE)
+		for q in linde:
+			if q.x < 0.0 or q.y < 0.0 or q.x > celda or q.y > celda:
+				continue
+			var base := _altura(h, lado, paso, q.x, q.y)
+			for k in 12:
+				var a := TAU * k / 12.0
+				base = minf(base, _altura(h, lado, paso, q.x + rp * cos(a), q.y + rp * sin(a)))
+			# Junto a la junta con la vecina, el suelo de más allá no está en `h` (se repite el borde): un
+			# poco más hondo, que en Anegada uno quedaba a 6 cm del suelo.
+			var junto := minf(minf(q.x, q.y), minf(celda - q.x, celda - q.y)) < rp
+			pts.append(Vector3(q.x, base - 0.05 - 0.03 * rp - (0.15 if junto else 0.0), q.y))
+			esp.append(MANGLE)
+		r["puntos"] = pts
+		r["especies"] = esp
 	_buffers(r, rng)
 	return r
 
 
-## Qué especie sale en un sitio, o −1. `tirada` es el número al azar del candidato, entre 0 y 1.
-func especie_en(alto: float, pend: float, mancha: float, tirada: float) -> int:
+## El cultivo de un sitio (absoluto), o −1 si ahí no hay: alrededor de cada poblado, en lo llano y fuera
+## de la playa, primero el anillo de los platanales y por fuera el de los cañaverales. Donde no sale, el
+## sitio sigue con su especie de siempre (`especie_en`).
+func especie_cultivo(p: Vector2, alto: float, pend: float, tirada: float) -> int:
+	if _circulos_claros.is_empty() or alto <= cota_orilla or pend > pendiente_matorral:
+		return -1
+	for c in _circulos_claros:
+		var d := p.distance_to(Vector2(c.x, c.y)) - c.z
+		if d <= 0.0:
+			continue
+		if d < anillo_platanos:
+			return PLATANO if tirada < prob_platano else -1
+		if d < anillo_platanos + anillo_canas:
+			return CANA if tirada < prob_cana else -1
+	return -1
+
+
+## Dos rejillas de la celda (lado × lado, una por nodo): `mar`, en cuántos nodos (de los ocho vecinos)
+## está el agua, hasta `ancho_playa / paso + 1` (más lejos, ese tope); y `hondo`, la hondura en la zona
+## de manglar: 0 fuera, 1 en su linde (un vecino fuera), 2 el anillo siguiente... hasta
+## `ceil(borde / paso) + 2`, todo lo de más adentro. La zona es la de `especie_en` con tirada 0 (siempre
+## planta). Las dos miran también una franja de las celdas vecinas, para que ni una linde ni la playa
+## salgan falsas en la junta (una vecina que no existe es mar). Vacías si la celda no tiene tierra baja.
+func _rejillas(relieve: Relieve, c: Vector2i, h: PackedFloat32Array) -> Dictionary:
+	var lado := relieve.lado
+	var paso := relieve.paso
+	var vacio := {"mar": PackedByteArray(), "hondo": PackedByteArray()}
+	var bajo := maxf(cota_mangle, cota_playa + 1.2)
+	var algo := false
+	for k in h.size():
+		if h[k] >= cota_minima and h[k] <= bajo:
+			algo = true
+			break
+	if not algo:
+		return vacio
+	var tope := int(ceil(borde_agrupacion / paso)) + 2
+	var n_mar := int(ceil(ancho_playa / paso)) + 1
+	var mg := tope + n_mar + 3
+	var ext := lado + 2 * mg
+	var tramos := lado - 1
+	# Las alturas de la celda con su franja de las vecinas, fila a fila por tramos de una misma celda.
+	var leidas := {c: h}
+	var alt := PackedFloat32Array()
+	alt.resize(ext * ext)
+	for je in ext:
+		var gj := c.y * tramos + je - mg
+		var cy := floori(float(gj) / tramos)
+		var ie := 0
+		while ie < ext:
+			var gi := c.x * tramos + ie - mg
+			var cx := floori(float(gi) / tramos)
+			var cc := Vector2i(cx, cy)
+			if not leidas.has(cc):
+				leidas[cc] = relieve.leer(cc) if relieve.tiene(cc) else PackedFloat32Array()
+			var hh: PackedFloat32Array = leidas[cc]
+			var li := gi - cx * tramos
+			var fin := mini(ext, ie + tramos - li)
+			if hh.is_empty():
+				for t in range(ie, fin):
+					alt[je * ext + t] = -10.0
+			else:
+				var base := (gj - cy * tramos) * lado + li - ie
+				for t in range(ie, fin):
+					alt[je * ext + t] = hh[base + t]
+			ie = fin
+	# Distancia al agua, por anillos desde los nodos mojados.
+	var dmar := PackedByteArray()
+	dmar.resize(ext * ext)
+	dmar.fill(n_mar)
+	var frente: Array[int] = []
+	# Agua es lo que queda al menos 0,3 m bajo el nivel: los hoyos sueltos del relieve tierra adentro, a
+	# ras de cero, daban «playa» con palmeras lejos del mar (en Tortola, a más de 60 m del agua).
+	for k in ext * ext:
+		if alt[k] <= -0.3:
+			dmar[k] = 0
+			frente.append(k)
+	# Un anillo con las ocho direcciones y el siguiente solo con las cuatro: la distancia que sale es la
+	# octogonal, a menos de un 8 % de la de verdad (con las ocho siempre, en diagonal se quedaba corta hasta
+	# un 41 %, y salían palmeras a 55 m del agua).
+	for nivel in range(1, n_mar):
+		var sig: Array[int] = []
+		var diagonal := nivel % 2 == 1
+		for k in frente:
+			var ki := k % ext
+			for dj in range(-1, 2):
+				for di in range(-1, 2):
+					if not diagonal and di != 0 and dj != 0:
+						continue
+					var vi := ki + di
+					var v := k + dj * ext + di
+					if vi < 0 or vi >= ext or v < 0 or v >= ext * ext:
+						continue
+					if dmar[v] > nivel:
+						dmar[v] = nivel
+						sig.append(v)
+		frente = sig
+	# La zona de manglar.
+	var esquina := Vector2(c.x, c.y) * relieve.celda
+	var zona := PackedByteArray()
+	zona.resize(ext * ext)
+	var hay := false
+	for je in range(1, ext - 1):
+		for ie in range(1, ext - 1):
+			var a := alt[je * ext + ie]
+			if a < cota_minima or a > cota_mangle:
+				continue
+			var hx := alt[je * ext + ie + 1] - alt[je * ext + ie - 1]
+			var hz := alt[(je + 1) * ext + ie] - alt[(je - 1) * ext + ie]
+			var pend := 1.0 - Vector3(-hx, 4.0 * paso, -hz).normalized().y
+			var q := esquina + Vector2(ie - mg, je - mg) * paso
+			if especie_en(a, pend, 0.5, 0.0, arena_en(q, a), dmar[je * ext + ie] * paso) == MANGLE:
+				zona[je * ext + ie] = 1
+				hay = true
+	var r_mar := PackedByteArray()
+	r_mar.resize(lado * lado)
+	for j in lado:
+		for i in lado:
+			r_mar[j * lado + i] = dmar[(j + mg) * ext + i + mg]
+	if not hay:
+		return {"mar": r_mar, "hondo": PackedByteArray()}
+	# Hondura por anillos: la linde (un vecino de los ocho fuera de la zona), y de ella hacia dentro.
+	var hond := PackedByteArray()
+	hond.resize(ext * ext)
+	frente = []
+	for je in range(1, ext - 1):
+		for ie in range(1, ext - 1):
+			var k := je * ext + ie
+			if zona[k] == 0:
+				continue
+			var linde := false
+			for dj in range(-1, 2):
+				for di in range(-1, 2):
+					if zona[k + dj * ext + di] == 0:
+						linde = true
+			if linde:
+				hond[k] = 1
+				frente.append(k)
+	for nivel in range(2, tope + 1):
+		var sig: Array[int] = []
+		for k in frente:
+			for dj in range(-1, 2):
+				for di in range(-1, 2):
+					var v := k + dj * ext + di
+					var vi := v % ext
+					var vj := v / ext
+					if vi <= 0 or vj <= 0 or vi >= ext - 1 or vj >= ext - 1:
+						continue
+					if zona[v] == 1 and hond[v] == 0:
+						hond[v] = nivel
+						sig.append(v)
+		frente = sig
+	var r := PackedByteArray()
+	r.resize(lado * lado)
+	# Y con un nodo más por cada lado (de las vecinas): la linde mira si el interior sigue al otro lado de la junta.
+	var l2 := lado + 2
+	var r2 := PackedByteArray()
+	r2.resize(l2 * l2)
+	for j in range(-1, lado + 1):
+		for i in range(-1, lado + 1):
+			var k := (j + mg) * ext + i + mg
+			var v := (hond[k] if hond[k] > 0 else (tope if zona[k] == 1 else 0))
+			r2[(j + 1) * l2 + i + 1] = v
+			if i >= 0 and j >= 0 and i < lado and j < lado:
+				r[j * lado + i] = v
+	return {"mar": r_mar, "hondo": r, "hondo_ext": r2}
+
+
+## La LINDE del interior de la agrupación (los nodos de hondura ≥ `k_borde`, por cuadros de la rejilla):
+## en cada arista de cuadro que da afuera, un MURO vertical de 4,5 m en `r["muros"]` (triángulos sueltos
+## para una forma cóncava) que no deja pasar, y su punto medio en `r["linde"]`, donde `poblar` planta un
+## mangle de verdad (el manglar queda RODEADO de árboles). `hondo` lleva un nodo más por cada lado (de −1
+## a `lado`, (lado + 2)²): en la junta con la vecina, si el interior sigue al otro lado no hay linde.
+## Sin techo (el usuario, 14-11-2026: la falda que bajaba de él era una rampa por fuera de los mangles, con
+## la imagen de las hojas): el interior lo llenan las imágenes de mangle (`r["interior"]`).
+func _linde(r: Dictionary, h: PackedFloat32Array, lado: int, paso: float, hondo: PackedByteArray, k_borde: int) -> void:
+	var en := func(i: int, j: int) -> bool:
+		return i >= -1 and j >= -1 and i <= lado and j <= lado and hondo[(j + 1) * (lado + 2) + i + 1] >= k_borde
+	var quad := func(i: int, j: int) -> bool:
+		return en.call(i, j) and en.call(i + 1, j) and en.call(i, j + 1) and en.call(i + 1, j + 1)
+	var muros := PackedVector3Array()
+	var linde := PackedVector2Array()
+	for j in lado - 1:
+		for i in lado - 1:
+			if not quad.call(i, j):
+				continue
+			var esquinas := [Vector2(i, j), Vector2(i + 1, j), Vector2(i + 1, j + 1), Vector2(i, j + 1)]
+			for lado_q in [[0, -1, 0, 1], [1, 0, 1, 2], [0, 1, 2, 3], [-1, 0, 3, 0]]:
+				if quad.call(i + int(lado_q[0]), j + int(lado_q[1])):
+					continue
+				var p0: Vector2 = esquinas[lado_q[2]] * paso
+				var p1: Vector2 = esquinas[lado_q[3]] * paso
+				var s0 := _altura(h, lado, paso, p0.x, p0.y)
+				var s1 := _altura(h, lado, paso, p1.x, p1.y)
+				var m0 := Vector3(p0.x, s0 - 1.0, p0.y)
+				var m1 := Vector3(p1.x, s1 - 1.0, p1.y)
+				var n0 := Vector3(p0.x, s0 + 3.5, p0.y)
+				var n1 := Vector3(p1.x, s1 + 3.5, p1.y)
+				muros.append_array([m0, m1, n1, m0, n1, n0])
+				linde.append((p0 + p1) * 0.5)
+	if muros.is_empty():
+		return
+	r["muros"] = muros
+	r["linde"] = linde
+
+
+## Cuánta arena pinta `tierra.gdshader` en el punto absoluto `p` a `alto` m sobre el agua, de 0 a 1: su
+## `m_arena`, con el mismo quiebre de ruido. Más de 0,5 es playa.
+func arena_en(p: Vector2, alto: float) -> float:
+	var quiebre := (ruido(p * 7.0 + Vector2(311.0, 97.0)) - 0.5) * 1.2
+	return 1.0 - smoothstep(cota_playa - 0.4, cota_playa + 0.6, alto + quiebre)
+
+
+## Qué especie sale en un sitio, o −1. `tirada` es el número al azar del candidato, entre 0 y 1. `arena`,
+## la de `arena_en` (sin ella, la de la altura sola, sin el quiebre); `mar`, los metros hasta el agua.
+## Zonas (el usuario, 14-11-2026):
+##
+## - En la PLAYA (arena > 0,5 a menos de `ancho_playa` del agua): palmeras y uva de playa.
+## - En lo bajo y llano que no es playa: manglar.
+## - En las laderas empinadas: cactus y maguey (la uva de playa ya no sube a ellas).
+## - En lo demás, la selva en manchas, con palma real, almácigo y, en lo llano y abierto, la ceiba.
+func especie_en(alto: float, pend: float, mancha: float, tirada: float, arena := -1.0, mar := 0.0) -> int:
 	if alto < cota_minima or pend > pendiente_max:
 		return -1
-	if alto <= cota_orilla:
-		if alto <= cota_mangle and pend <= pendiente_mangle:
-			return MANGLE if tirada < prob_mangle else -1
+	var playa := arena if arena >= 0.0 else 1.0 - smoothstep(cota_playa - 0.4, cota_playa + 0.6, alto)
+	if playa > 0.5 and mar <= ancho_playa:
 		if tirada < prob_palmera:
 			return PALMERA
 		return MATORRAL if tirada < prob_palmera + prob_uva_orilla else -1
+	if alto <= cota_mangle and pend <= pendiente_mangle:
+		return MANGLE if tirada < prob_mangle else -1
+	if playa > 0.5:
+		return -1      # arena lejos del agua y en cuesta: nada
 	if pend > pendiente_matorral:
-		return MATORRAL if tirada < prob_matorral else -1
-	var p := lerpf(prob_selva_min, prob_selva_max, smoothstep(0.3, 0.7, mancha))
-	return SELVA if tirada < p else -1
+		if tirada < prob_matorral:
+			return -1
+		if tirada < prob_matorral + prob_cactus:
+			return CACTUS
+		return MAGUEY if tirada < prob_matorral + prob_cactus + prob_maguey else -1
+	var espesa := smoothstep(0.3, 0.7, mancha)
+	var p := lerpf(prob_selva_min, prob_selva_max, espesa)
+	if tirada < p:
+		return SELVA
+	var q := p + prob_palma_real * (1.0 - espesa)
+	if tirada < q:
+		return PALMA_REAL
+	var c := q + prob_almacigo * (1.0 - espesa)
+	if tirada < c:
+		return ALMACIGO
+	var llano := 1.0 if pend <= pendiente_ceiba else 0.0
+	return CEIBA if tirada < c + prob_ceiba * (1.0 - espesa) * llano else -1
+
+
+## Las palmas (cocotero y palma real): frondas en tarjeta que se mecen enteras, sin ramas.
+static func es_palma(e: int) -> bool:
+	return e == PALMERA or e == PALMA_REAL
 
 
 ## Ruido de manchas en el punto ABSOLUTO `p`, entre 0 y 1. Idéntico en `tierra.gdshader` (`ruido()`).
@@ -446,7 +882,7 @@ func _buffers(r: Dictionary, rng: RandomNumberGenerator) -> void:
 		for n in idx.size():
 			var k: int = idx[n]
 			var b := Basis(Vector3.UP, giro[k]).scaled(Vector3.ONE * tam[k])
-			_escribir(buf, n, b, pts[k] - o, Color(g.z / 4.0, tinte[k], fposmod(giro[k] * 7.0, 1.0), 0.0))
+			_escribir(buf, n, b, pts[k] - o, Color(g.z / float(ESPECIES), tinte[k], fposmod(giro[k] * 7.0, 1.0), 0.0))
 		(r["cerca"] as Array).append({"parcela": Vector2i(g.x, g.y), "especie": g.z, "n": idx.size(),
 			"origen": o, "buffer": buf})
 	for gl: Vector2i in grupos_l:
@@ -458,8 +894,29 @@ func _buffers(r: Dictionary, rng: RandomNumberGenerator) -> void:
 			var k: int = idx[n]
 			var e := esp[k]
 			var b := Basis.from_scale(Vector3(ANCHO[e], ALTO[e], ANCHO[e]) * tam[k])
-			_escribir(buf, n, b, pts[k] - o, Color(e / 4.0, tinte[k], fposmod(giro[k] * 7.0, 1.0), 0.0))
+			_escribir(buf, n, b, pts[k] - o, Color(e / float(ESPECIES), tinte[k], fposmod(giro[k] * 7.0, 1.0), 0.0))
 		(r["lejos"] as Array).append({"parcela": gl, "n": idx.size(), "origen": o, "buffer": buf})
+	# El interior de las agrupaciones: impostores de mangle con la marca de «siempre» (el cuarto dato a 1),
+	# que `vegetacion_impostor.gdshader` dibuja también de cerca. Tamaño y tinte del hash de su sitio.
+	var interior: PackedVector3Array = r.get("interior", PackedVector3Array())
+	var grupos_i := {}
+	for k in interior.size():
+		var gi := Vector2i(int(interior[k].x / PARCELA_IMPOSTOR), int(interior[k].z / PARCELA_IMPOSTOR))
+		if not grupos_i.has(gi):
+			grupos_i[gi] = []
+		(grupos_i[gi] as Array).append(k)
+	for gi: Vector2i in grupos_i:
+		var idx: Array = grupos_i[gi]
+		var o := Vector3(gi.x * PARCELA_IMPOSTOR, 0.0, gi.y * PARCELA_IMPOSTOR)
+		var buf := PackedFloat32Array()
+		buf.resize(idx.size() * STRIDE)
+		for n in idx.size():
+			var q := interior[idx[n]]
+			var a := _hash(roundi(q.x * 10.0), roundi(q.z * 10.0))
+			var t := escala * lerpf(0.85, 1.25, a)
+			var b := Basis.from_scale(Vector3(ANCHO[MANGLE], ALTO[MANGLE], ANCHO[MANGLE]) * t)
+			_escribir(buf, n, b, q - o, Color(MANGLE / float(ESPECIES), _hash(roundi(q.z * 10.0), roundi(q.x * 10.0)), a, 1.0))
+		(r["lejos"] as Array).append({"parcela": gi, "n": idx.size(), "origen": o, "buffer": buf})
 
 
 ## Una instancia en el formato del buffer de `MultiMesh`: la base por FILAS y el origen al final de
@@ -481,7 +938,7 @@ func _malla_provisional(e: int) -> Mesh:
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var tronco := Color(0.36, 0.27, 0.18)
 	match e:
-		PALMERA:
+		PALMERA, PALMA_REAL:
 			# Tronco algo inclinado y ocho hojas que caen.
 			var cima := Vector3(0.6, 9.5, 0.0)
 			_tubo(st, Vector3.ZERO, cima, 0.22, 0.14, 6, tronco)
@@ -580,8 +1037,8 @@ func _quad() -> Mesh:
 ## El atlas de impostores: una columna por especie, de su imagen o del dibujo provisional.
 func _atlas() -> Texture2D:
 	var provisional := _atlas_provisional()
-	var atlas := Image.create(COLUMNA.x * 4, COLUMNA.y, false, Image.FORMAT_RGBA8)
-	for e in 4:
+	var atlas := Image.create(COLUMNA.x * ESPECIES, COLUMNA.y, false, Image.FORMAT_RGBA8)
+	for e in ESPECIES:
 		var img: Image
 		if e < impostores.size() and impostores[e] != null:
 			img = impostores[e].get_image()
@@ -596,13 +1053,13 @@ func _atlas() -> Texture2D:
 	return ImageTexture.create_from_image(atlas)
 
 
-## Cuatro siluetas de 64 × 128, una por especie, con el mismo color que su marcador.
+## Una silueta de 64 × 128 por especie, con el mismo color que su marcador.
 func _atlas_provisional() -> Image:
 	var w := 64
 	var hh := 128
-	var img := Image.create(w * 4, hh, false, Image.FORMAT_RGBA8)
+	var img := Image.create(w * ESPECIES, hh, false, Image.FORMAT_RGBA8)
 	img.fill(Color(0, 0, 0, 0))
-	for e in 4:
+	for e in ESPECIES:
 		for y in hh:
 			for x in w:
 				var u := (x + 0.5) / w - 0.5          # −0,5..0,5 a lo ancho
@@ -610,7 +1067,7 @@ func _atlas_provisional() -> Image:
 				var c := Color(0, 0, 0, 0)
 				var tronco := Color(0.36, 0.27, 0.18, 1)
 				match e:
-					PALMERA:
+					PALMERA, PALMA_REAL:
 						if absf(u - v * 0.06) < 0.025 and v < 0.92:
 							c = tronco
 						var d := Vector2(u - 0.06, (v - 0.9) * 0.6)

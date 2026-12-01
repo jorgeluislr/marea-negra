@@ -22,6 +22,16 @@ extends Node
 ## Las mallas son de prueba (cajas y esferas): miden el coste de la ESTRATEGIA, no el del arte.
 ##
 ## `-- vegetacion` hace solo el punto 5; `-- vegetacion cerca`, solo su vista a pie de playa, sin tirones.
+##
+## 7. **Poblado real** (`-- poblado`, solo esto): el primer asentamiento del `GestorTierra` (Charlotte
+##    Amalie) visto desde el mar a 3 km, 1,5 km, 800 m, 400 m y 150 m, con y sin él; y los tirones del foco
+##    acercándose desde 7 km hasta el muelle a 18 m/s (×4) mientras el gestor lo pone.
+##
+## 6. **A pie tierra adentro** (`-- a_pie`, solo esto): el personaje en la costa sur de Cuba a 30 m,
+##    300 m, 1 km y 3 km de la orilla, con la lancha fondeada, mirando al mar y tierra adentro. Cuánto
+##    cuesta lo que se deja atrás: el disco cercano del mar (sin el faldón lejano), el mar entero y el
+##    barco (fuera del árbol: su flotación y sus telas). Para decidir si compensa apagar el agua en
+##    tierra (pregunta del usuario, 26-10-2026).
 
 const CUBA := Vector2(19.95, -76.0)
 const TORTOLA := Vector2(18.43, -64.62)
@@ -54,6 +64,20 @@ func _ready() -> void:
 	_vp = get_viewport().get_viewport_rid()
 	RenderingServer.viewport_set_measure_render_time(_vp, true)
 	await _hasta_quieto(25.0)
+	if "a_pie" in OS.get_cmdline_user_args():
+		await _a_pie()
+		print("\n".join(_lineas))
+		get_tree().quit()
+		return
+	if "poblado" in OS.get_cmdline_user_args():
+		await _poblado_real()
+		print("\n".join(_lineas))
+		get_tree().quit()
+		return
+	if "tierra" in OS.get_cmdline_user_args():
+		await _coste_tierra()
+		get_tree().quit()
+		return
 	if "vegetacion" in OS.get_cmdline_user_args():
 		await _vegetacion_real()
 		print("
@@ -125,10 +149,13 @@ func _medir_sitio(nombre: String, mira_rel: Vector3) -> void:
 func _medir() -> Dictionary:
 	for i in 15:
 		await get_tree().process_frame
-	var r := {"frame": 0.0, "cpu_r": 0.0, "gpu": 0.0, "draws": 0.0, "obj": 0.0, "tris": 0.0}
+	var r := {"frame": 0.0, "cpu_r": 0.0, "gpu": 0.0, "draws": 0.0, "obj": 0.0, "tris": 0.0, "fis": 0.0}
 	var t0 := Time.get_ticks_usec()
 	for i in FRAMES:
 		await get_tree().process_frame
+		# ms de `_physics_process` (con la física del servidor). `TIME_PROCESS` no sirve: con el tope de
+		# fps daba medias de 100 a 570 ms para frames de 7 (26-10-2026).
+		r.fis += Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS) * 1000.0
 		r.cpu_r += RenderingServer.viewport_get_measured_render_time_cpu(_vp)
 		r.gpu += RenderingServer.viewport_get_measured_render_time_gpu(_vp)
 		r.draws += Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME)
@@ -336,6 +363,88 @@ func _vegetacion_real() -> void:
 	_g.vegetacion = veg
 
 
+# ── 6. Terreno ───────────────────────────────────────────────────────────────────────────────────
+
+## `-- tierra [vieja=<archivo .gdshader>]`: lo que cuesta dibujar el terreno (con y sin él) desde la
+## playa de Tortola y desde dentro de su bosque. Con `vieja=`, ese shader con las tres baldosas de
+## ruido de antes (`assets/islas/texturas/`), para comparar con el de fotos en la misma tirada.
+func _coste_tierra() -> void:
+	var o := get_node("/root/Origen")
+	var arch: Archipielago = _g.archipielago
+	for a in OS.get_cmdline_user_args():
+		# `fuerza_normal_suelo=0` y similares: un parámetro del shader del terreno, para medir qué cuesta.
+		if a.begins_with("fuerza_"):
+			(_g.material as ShaderMaterial).set_shader_parameter(a.get_slice("=", 0), float(a.get_slice("=", 1)))
+			_t("─── 6. TERRENO con %s ───" % a)
+		if a.begins_with("vieja="):
+			var sh := Shader.new()
+			sh.code = FileAccess.get_file_as_string(a.substr(6))
+			var m := ShaderMaterial.new()
+			m.shader = sh
+			var actual: ShaderMaterial = _g.material
+			for u in sh.get_shader_uniform_list():
+				var v = actual.get_shader_parameter(u.name)
+				if v != null:
+					m.set_shader_parameter(u.name, v)
+			for k in ["arena", "hierba", "roca"]:
+				m.set_shader_parameter(k, load("res://assets/islas/texturas/%s.tres" % k))
+			m.set_shader_parameter("rep_arena", 0.35)
+			m.set_shader_parameter("rep_hierba", 0.18)
+			m.set_shader_parameter("rep_roca", 0.12)
+			_g.material = m
+			for mi in _g.find_children("*", "MeshInstance3D", true, false):
+				if (mi as MeshInstance3D).material_override == actual:
+					(mi as MeshInstance3D).material_override = m
+			_t("─── 6. TERRENO con el shader viejo (%s) ───" % a.substr(6))
+	_t("─── 6. TERRENO ───")
+	var centro: Vector2 = arch.de_lat_lon(TORTOLA.x, TORTOLA.y)
+	o.llevar_a(centro + Vector2(0, 600))
+	await _hasta_quieto(40.0)
+	var donde := _lo_mas_espeso(centro)
+	for sitio in [["playa de Tortola, desde el agua", Vector2(0, -160), 3.0, Vector2(0, -1)],
+			["dentro del bosque, a pie", donde[0], 1.7, donde[2]]]:
+		var p: Vector2 = sitio[1]
+		var cam := _camara(Vector3(0, 0, -1))
+		var suelo := maxf(_g.relieve.altura_en(p), 0.0)
+		cam.global_position = o.a_local(Vector3(p.x, Oleaje.nivel + suelo + float(sitio[2]), p.y))
+		var hacia: Vector2 = sitio[3]
+		cam.look_at(cam.global_position + Vector3(hacia.x * 20.0, 0.5, hacia.y * 20.0))
+		var foco := Node3D.new()
+		add_child(foco)
+		foco.global_position = cam.global_position
+		_g.foco = foco
+		var t := 0.0
+		while t < 60.0 and not _g.al_dia():
+			await get_tree().process_frame
+			t += get_process_delta_time()
+		var dgpu: Array[float] = []
+		var gcon: Array[float] = []
+		for vuelta in 5:
+			var con := await _medir()
+			_terreno_visible(false)
+			var sin := await _medir()
+			_terreno_visible(true)
+			dgpu.append(con.gpu - sin.gpu)
+			gcon.append(con.gpu)
+		dgpu.sort()
+		gcon.sort()
+		# Quitar el terreno deja ver más mar y cielo, que también cuestan: la diferencia puede salir
+		# negativa. Para comparar dos terrenos vale el frame CON terreno (misma vista, misma tirada).
+		_t("  %s: GPU con terreno %.2f ms (mediana); el terreno cuesta %s (mediana %+.2f)" % [sitio[0],
+			gcon[2], ", ".join(dgpu.map(func(x): return "%+.2f" % x)), dgpu[2]])
+		_g.foco = null
+		foco.queue_free()
+		cam.queue_free()
+		await get_tree().process_frame
+
+
+## Enciende o apaga solo las mallas del terreno (las plantas también cuelgan del gestor).
+func _terreno_visible(v: bool) -> void:
+	for mi in _g.find_children("*", "MeshInstance3D", true, false):
+		if (mi as MeshInstance3D).material_override == _g.material:
+			(mi as MeshInstance3D).visible = v
+
+
 ## El punto de tierra, cerca de `centro`, con más plantas a menos de 40 m (la distancia de las hojas
 ## sueltas). Devuelve [punto, cuántas, hacia dónde hay más
 ## (unitario), cuántas por especie].
@@ -364,7 +473,10 @@ func _lo_mas_espeso(centro: Vector2) -> Array:
 		if not rejilla.has(k):
 			rejilla[k] = []
 		(rejilla[k] as Array).append(i)
-	var mejor := [centro, -1, Vector2(0, -1), [0, 0, 0, 0]]
+	var ceros := []
+	ceros.resize(Vegetacion.ESPECIES)
+	ceros.fill(0)
+	var mejor := [centro, -1, Vector2(0, -1), ceros]
 	# Se prueba cada planta de selva como sitio de la cámara, a 2 m de su tronco.
 	for i in pts.size():
 		if esp[i] != Vegetacion.SELVA:
@@ -372,7 +484,7 @@ func _lo_mas_espeso(centro: Vector2) -> Array:
 		var p := pts[i] + Vector2(2.0, 0.0)
 		var n := 0
 		var suma := Vector2.ZERO
-		var por := [0, 0, 0, 0]
+		var por := ceros.duplicate()
 		var k0 := Vector2i((p / radio).floor())
 		for dz in range(-1, 2):
 			for dx in range(-1, 2):
@@ -683,3 +795,153 @@ func _hasta_quieto(tope: float) -> void:
 				and (_g.get("_sil_pedidas") as Dictionary).is_empty() \
 				and (_g.get("_hechas") as Array).is_empty():
 			return
+
+
+# ── 6. A pie tierra adentro ──────────────────────────────────────────────────────────────────────
+
+func _a_pie() -> void:
+	var o := get_node("/root/Origen")
+	var arch: Archipielago = _g.archipielago
+	var rel: Relieve = _g.relieve
+	o.llevar_a(arch.de_lat_lon(CUBA.x, CUBA.y) + Vector2(0, 1200))
+	await _hasta_quieto(40.0)
+	var b := get_tree().get_first_node_in_group("barco_activo") as Node3D
+	b.call("set_ancla", true)
+	# La orilla, al norte del barco (la costa sur de Cuba mira al sur).
+	var ab: Vector3 = o.a_global(b.global_position)
+	var p := Vector2(ab.x, ab.z)
+	var orilla := -1.0
+	for k in 4000:
+		if rel.altura_en(p + Vector2(0, -5.0 * k)) > 0.3:
+			orilla = 5.0 * k
+			break
+	if orilla < 0.0:
+		_t("A PIE: no encuentro la orilla al norte del barco")
+		return
+	b.call("alternar_modo")
+	for i in 30:
+		await get_tree().physics_frame
+	var j := b.get("_jugador") as CharacterBody3D
+	b.call("hombre_al_agua", j)
+	var mares := get_tree().get_nodes_in_group("mar")
+	_t("─── 6. A PIE (costa sur de Cuba, la orilla a %.0f m al norte de la lancha fondeada) ───" % orilla)
+	_t("  cada fila: GPU | CPU de render | _physics_process, en ms por frame")
+	var distancias := [30.0, 300.0, 1000.0, 3000.0]
+	for d in distancias:
+		var q := p + Vector2(0, -(orilla + d))
+		var l: Vector3 = o.a_local(Vector3(q.x, 0.0, q.y))
+		j.global_position = Vector3(l.x, Oleaje.nivel + rel.altura_en(q) + 1.0, l.z)
+		j.velocity = Vector3.ZERO
+		var t := 0.0
+		while t < 40.0 and not (t > 3.0 and _g.al_dia()):
+			await get_tree().process_frame
+			t += get_process_delta_time()
+		_t("A %.0f m de la orilla (suelo a %.1f m, en pie a %.1f m, barco a %.0f m) — %d celdas de detalle, %d siluetas" % [
+			d, rel.altura_en(q), j.global_position.y - Oleaje.nivel - rel.altura_en(q) - 0.9,
+			j.global_position.distance_to(b.global_position), (_g.get("_detalle") as Dictionary).size(),
+			_g.siluetas()])
+		for vista in [["al mar", PI], ["tierra adentro", 0.0]]:
+			j.global_rotation = Vector3(0.0, vista[1], 0.0)
+			j.set("camera_pitch", 0.0)
+			(j.get("camera_pivot") as Node3D).rotation.x = 0.0
+			var todo := await _medir()
+			# El disco cercano solo (el faldón lejano es hijo suyo y sigue).
+			for m in mares:
+				RenderingServer.instance_set_visible((m as VisualInstance3D).get_instance(), false)
+			var sin_disco := await _medir()
+			for m in mares:
+				RenderingServer.instance_set_visible((m as VisualInstance3D).get_instance(), true)
+				m.visible = false
+			var sin_mar := await _medir()
+			for m in mares:
+				m.visible = true
+			_t("  %-14s todo       %s" % [vista[0], _fmt_pie(todo)])
+			_t("  %-14s sin disco  %s   → el disco %+.2f ms GPU" % ["", _fmt_pie(sin_disco), todo.gpu - sin_disco.gpu])
+			_t("  %-14s sin mar    %s   → el mar   %+.2f ms GPU" % ["", _fmt_pie(sin_mar), todo.gpu - sin_mar.gpu])
+	# Lo último, porque sacar el barco del árbol y volverlo a meter no deja sus telas como estaban.
+	var con_barco := await _medir()
+	var padre := b.get_parent()
+	padre.remove_child(b)
+	var sin_barco := await _medir()
+	padre.add_child(b)
+	_t("Sin el barco (a 3 km de la orilla, tierra adentro):")
+	_t("  con barco  %s" % _fmt_pie(con_barco))
+	# Solo vale la física: sin barco, lo que lo sigue (cámara del mar, estela) se queda sin él y la GPU
+	# se dispara a ~43 ms (medido el 26-10-2026). Y `TIME_PROCESS` no vale para nada con el tope de fps.
+	_t("  sin barco  %s   → el barco %+.2f ms de física" % [_fmt_pie(sin_barco), con_barco.fis - sin_barco.fis])
+
+
+func _fmt_pie(r: Dictionary) -> String:
+	return "GPU %5.2f | render %5.2f | física %5.2f | %4d draws | %5.0f k tris" \
+		% [r.gpu, r.cpu_r, r.fis, int(r.draws), r.tris / 1000.0]
+
+
+# ── 7. Poblado real ──────────────────────────────────────────────────────────────────────────────
+
+func _poblado_real() -> void:
+	var asents: Array = _g.get("asentamientos")
+	if asents.is_empty():
+		_t("sin asentamientos en el GestorTierra")
+		return
+	var a: Asentamiento = asents[0]
+	var arch: Archipielago = _g.archipielago
+	var o := get_node("/root/Origen")
+	var anc := a.ancla(arch)
+	o.llevar_a(anc + Vector2(0, 1500))
+	await _hasta_quieto(40.0)
+	_t("─── 7. POBLADO: %s ───" % a.nombre)
+	# Tirones: el foco viene del sur a 18 m/s desde 7 km hasta el muelle.
+	var foco := Node3D.new()
+	add_child(foco)
+	var pon := func(p: Vector2) -> void:
+		var l: Vector3 = o.a_local(Vector3(p.x, 0.0, p.y))
+		foco.global_position = Vector3(l.x, 2.0, l.z)
+	pon.call(anc + Vector2(0, 7000))
+	_g.foco = foco
+	await _hasta_quieto(20.0)
+	var dts: Array[float] = []
+	var con: Array[float] = []
+	var antes := 0
+	var dist := 7000.0
+	var u := Time.get_ticks_usec()
+	while dist > 0.0:
+		await get_tree().process_frame
+		var u1 := Time.get_ticks_usec()
+		var dt := (u1 - u) / 1e6
+		u = u1
+		dist -= 18.0 * 4.0 * dt
+		pon.call(anc + Vector2(0, maxf(dist, 0.0)))
+		dts.append(dt * 1000.0)
+		var pob: Poblado = _g.poblado(0)
+		var n := pob.piezas_puestas() + (100 if pob.tiene_colision() else 0) if pob != null else 0
+		if n != antes:
+			con.append(dt * 1000.0)
+		antes = n
+	dts.sort()
+	con.sort()
+	_t("acercándose a 72 m/s: frame p50 %.1f ms, p99 %.1f, peor %.1f | %d frames que meten parte del poblado: peor %.1f"
+		% [dts[dts.size() / 2], dts[int(dts.size() * 0.99)], dts.back(), con.size(), con.back() if not con.is_empty() else 0.0])
+	# Coste desde el mar.
+	for d in [3000.0, 1500.0, 800.0, 400.0, 150.0]:
+		pon.call(anc + Vector2(0, d))
+		await _hasta_quieto(15.0)
+		var c := Camera3D.new()
+		c.far = 25000.0
+		add_child(c)
+		var l: Vector3 = o.a_local(Vector3(anc.x, 0.0, anc.y + d))
+		c.global_position = Vector3(l.x, Oleaje.nivel + 4.0, l.z)
+		var m: Vector3 = o.a_local(Vector3(anc.x, 0.0, anc.y))
+		c.look_at(Vector3(m.x, Oleaje.nivel + 5.0, m.z))
+		c.current = true
+		var pob: Poblado = _g.poblado(0)
+		var con_p := await _medir()
+		pob.visible = false
+		var sin_p := await _medir()
+		pob.visible = true
+		_t("a %4.0f m: con %s" % [d, _fmt(con_p)])
+		_t("          sin %s" % _fmt(sin_p))
+		_t("          el poblado: GPU %+.2f ms, CPU render %+.2f, %+d draws, %+.1f k tris"
+			% [con_p.gpu - sin_p.gpu, con_p.cpu_r - sin_p.cpu_r, int(con_p.draws - sin_p.draws), (con_p.tris - sin_p.tris) / 1000.0])
+		c.queue_free()
+	_g.foco = null
+	foco.queue_free()

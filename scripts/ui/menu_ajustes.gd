@@ -37,6 +37,7 @@ const LISTAS := {
 	"Sombras": ["sombras", ["baja", "media", "alta", "ultra"], ["Baja", "Media", "Alta", "Ultra"]],
 	"Vegetacion": ["vegetacion", ["baja", "media", "alta", "ultra"], ["Baja", "Media", "Alta", "Ultra"]],
 	"Agua": ["mar", ["baja", "media", "alta"], ["Baja", "Media", "Alta"]],
+	"Nubes": ["nubes", ["baja", "media", "alta"], ["Baja", "Media", "Alta"]],
 }
 ## Cada casilla: su opción de `Ajustes`.
 const CASILLAS := {"Vsync": "vsync", "Reflejos": "reflejos", "Oclusion": "oclusion",

@@ -139,6 +139,14 @@ static func _entorno(m: MarcoPruebas, arbol: SceneTree) -> void:
 	_a("set_perfil", ["alto"])
 	m.comprobar(luz.directional_shadow_mode == DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS and env.ssr_enabled
 		and not env.ssao_enabled, "con el perfil alto, cuatro cascadas, reflejos y sin oclusión")
+	# Con los valores por defecto de Godot había cortes secos a 10, 20 y 50 m de la cámara: desde el barco
+	# se veía la línea y la sombra peor muy cerca (el usuario, 1-11-2026).
+	m.comprobar(luz.directional_shadow_blend_splits, "las cascadas de sombra se funden entre sí")
+	var primer_corte := luz.directional_shadow_split_1 * luz.directional_shadow_max_distance
+	m.comprobar(primer_corte >= 25.0, "la primera cascada llega más allá de la cubierta vista desde la cámara del barco",
+		"%.1f m" % primer_corte)
+	m.comprobar(luz.directional_shadow_max_distance >= Vegetacion.new().distancia_sombra + 20.0,
+		"la sombra del sol llega más allá de la sombra de las plantas", "%.0f m" % luz.directional_shadow_max_distance)
 	_a("set_perfil", ["ultra"])
 	m.comprobar(env.ssr_enabled and env.ssao_enabled and env.ssil_enabled, "con el perfil ultra, reflejos y oclusión")
 	_a("set_perfil", ["bajo"])

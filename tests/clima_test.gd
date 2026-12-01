@@ -77,8 +77,14 @@ static func _calendario(m: MarcoPruebas, cal) -> void:
 	m.comprobar(cal.fecha() == Vector3i(1715, 3, 1), "una partida nueva empieza el 1-3-1715",
 		str(cal.fecha()))
 	var i0: float = cal.instante
-	cal.avanzar(1440.0)
-	m.casi(cal.instante - i0, 1.0, 1e-9, "24 minutos reales son un día de juego")
+	cal.avanzar(1800.0)
+	m.casi(cal.instante - i0, 1.0, 1e-9, "30 minutos reales son un día de juego")
+	# El mapa va a 1/12 y la travesía a ×4: el día son 2 horas de mapa entre 4, y así un día de
+	# crucero cunde en la carta lo que en el mar de verdad.
+	var escala: float = (load("res://assets/islas/archipielago.res") as Archipielago).escala
+	var nudos_9 := 9.0 * 1852.0 / 3600.0
+	m.casi(nudos_9 * 4.0 * cal.SEGUNDOS_POR_DIA / 1000.0, 9.0 * 1.852 * 24.0 * escala, 0.01,
+		"un día a 9 nudos con la T a ×4 recorre en la carta lo que en el mar de verdad")
 	cal.poner(1715, 7, 15, 12.0)
 	m.comprobar(cal.temporada_huracanes(), "el 15 de julio es temporada de huracanes")
 	cal.poner(1715, 11, 30, 12.0)
@@ -188,7 +194,7 @@ static func _variacion(m: MarcoPruebas, cal, cc) -> void:
 
 
 static func _lento(m: MarcoPruebas, cal, cc) -> void:
-	# Cada 5 minutos de juego —5 segundos reales— durante un año entero.
+	# Cada 5 minutos de juego —6,25 segundos reales— durante un año entero.
 	var paso := 5.0 / 1440.0
 	var seg_reales: float = paso * cal.SEGUNDOS_POR_DIA
 	var t: float = cal.dia_juliano(1716, 1, 1)

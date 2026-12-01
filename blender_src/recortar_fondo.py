@@ -69,6 +69,23 @@ def _escalar(img, w, h):
     return a * (1 - fy) + b * fy
 
 
+def quitar_fondo(px):
+    """(color limpio, alfa, si el alfa venía en la imagen) de una imagen RGBA en flotante. Si no trae
+    transparencia, el alfa sale de la distancia al blanco del fondo unido al borde."""
+    rgb = px[..., :3]
+    if (px[..., 3] < 0.5).mean() > 0.01:
+        return rgb, px[..., 3], True
+    minimo = rgb.min(axis=2)
+    alfa = np.clip((BLANCO_FONDO - minimo) / (BLANCO_FONDO - BLANCO_PLANTA), 0.0, 1.0)
+    # Lo claro DENTRO de la planta se queda opaco: solo se vacía el fondo unido al borde.
+    # Y los huecos ENCERRADOS entre hojas que son blanco puro: la corteza más clara no llega.
+    exterior = _conectado_al_borde(minimo > BLANCO_PLANTA) | (minimo > BLANCO_PURO)
+    alfa = np.where(exterior, alfa, 1.0)
+    # Quitar el blanco mezclado en el borde fundido.
+    a3 = np.maximum(alfa, 1e-3)[..., None]
+    return np.clip((rgb - (1.0 - a3)) / a3, 0.0, 1.0), alfa, False
+
+
 def main():
     args = sys.argv[sys.argv.index("--") + 1:]
     entrada, salida = args[0], args[1]
@@ -79,21 +96,7 @@ def main():
     px = np.empty(w * h * 4, np.float32)
     im.pixels.foreach_get(px)
     px = np.flipud(px.reshape(h, w, 4))             # fila 0 arriba
-    rgb = px[..., :3]
-    propia = (px[..., 3] < 0.5).mean() > 0.01
-    if propia:
-        alfa = px[..., 3]
-        limpio = rgb
-    else:
-        minimo = rgb.min(axis=2)
-        alfa = np.clip((BLANCO_FONDO - minimo) / (BLANCO_FONDO - BLANCO_PLANTA), 0.0, 1.0)
-        # Lo claro DENTRO de la planta se queda opaco: solo se vacía el fondo unido al borde.
-        # Y los huecos ENCERRADOS entre hojas que son blanco puro: la corteza más clara no llega.
-        exterior = _conectado_al_borde(minimo > BLANCO_PLANTA) | (minimo > BLANCO_PURO)
-        alfa = np.where(exterior, alfa, 1.0)
-        # Quitar el blanco mezclado en el borde fundido.
-        a3 = np.maximum(alfa, 1e-3)[..., None]
-        limpio = np.clip((rgb - (1.0 - a3)) / a3, 0.0, 1.0)
+    limpio, alfa, propia = quitar_fondo(px)
     # Recorte a la planta y encaje con el pie abajo.
     ys, xs = np.nonzero(alfa > 0.5)
     y0, y1, x0, x1 = ys.min(), ys.max() + 1, xs.min(), xs.max() + 1

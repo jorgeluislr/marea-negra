@@ -1,0 +1,186 @@
+[gd_resource type="Resource" script_class="Asentamiento" format=3]
+
+[ext_resource type="Resource" path="res://assets/poblados/kit_danes.tres" id="1_lau8p"]
+[ext_resource type="Script" path="res://scripts/poblados/pieza_poblado.gd" id="2_jiubb"]
+[ext_resource type="Script" path="res://scripts/poblados/asentamiento.gd" id="3_jo70a"]
+
+[sub_resource type="Resource" id="Resource_kjqpf"]
+script = ExtResource("2_jiubb")
+tipo = "casa_b"
+posicion = Vector2(-96, -2)
+
+[sub_resource type="Resource" id="Resource_exwd2"]
+script = ExtResource("2_jiubb")
+tipo = "almacen"
+posicion = Vector2(-74, 4)
+
+[sub_resource type="Resource" id="Resource_ulsr5"]
+script = ExtResource("2_jiubb")
+posicion = Vector2(-47, -2)
+
+[sub_resource type="Resource" id="Resource_dnvw0"]
+script = ExtResource("2_jiubb")
+posicion = Vector2(-37, -2)
+
+[sub_resource type="Resource" id="Resource_2k23h"]
+script = ExtResource("2_jiubb")
+tipo = "casa_b"
+posicion = Vector2(-22, -2)
+
+[sub_resource type="Resource" id="Resource_bmysn"]
+script = ExtResource("2_jiubb")
+posicion = Vector2(-118, -21)
+
+[sub_resource type="Resource" id="Resource_ohyoj"]
+script = ExtResource("2_jiubb")
+tipo = "casa_c"
+posicion = Vector2(-108, -21)
+
+[sub_resource type="Resource" id="Resource_f71b1"]
+script = ExtResource("2_jiubb")
+posicion = Vector2(-90, -24)
+
+[sub_resource type="Resource" id="Resource_xlfyt"]
+script = ExtResource("2_jiubb")
+tipo = "casa_b"
+posicion = Vector2(-78, -14)
+
+[sub_resource type="Resource" id="Resource_anqnv"]
+script = ExtResource("2_jiubb")
+posicion = Vector2(-63, -19)
+
+[sub_resource type="Resource" id="Resource_uextj"]
+script = ExtResource("2_jiubb")
+posicion = Vector2(-53, -17)
+
+[sub_resource type="Resource" id="Resource_6l35x"]
+script = ExtResource("2_jiubb")
+tipo = "casa_b"
+posicion = Vector2(-36, -21)
+
+[sub_resource type="Resource" id="Resource_3p8dr"]
+script = ExtResource("2_jiubb")
+posicion = Vector2(-22, -21)
+
+[sub_resource type="Resource" id="Resource_d8nul"]
+script = ExtResource("2_jiubb")
+tipo = "iglesia"
+posicion = Vector2(4, -14)
+giro = 90.0
+
+[sub_resource type="Resource" id="Resource_ffup8"]
+script = ExtResource("2_jiubb")
+posicion = Vector2(26, -21)
+
+[sub_resource type="Resource" id="Resource_qd8t7"]
+script = ExtResource("2_jiubb")
+posicion = Vector2(36, -21)
+
+[sub_resource type="Resource" id="Resource_w382s"]
+script = ExtResource("2_jiubb")
+tipo = "casa_c"
+posicion = Vector2(46, -21)
+
+[sub_resource type="Resource" id="Resource_nrckc"]
+script = ExtResource("2_jiubb")
+posicion = Vector2(56, -21)
+
+[sub_resource type="Resource" id="Resource_yjcr5"]
+script = ExtResource("2_jiubb")
+tipo = "casa_b"
+posicion = Vector2(70, -21)
+
+[sub_resource type="Resource" id="Resource_12mpp"]
+script = ExtResource("2_jiubb")
+posicion = Vector2(80, -28)
+
+[sub_resource type="Resource" id="Resource_pn8cy"]
+script = ExtResource("2_jiubb")
+tipo = "casa_c"
+posicion = Vector2(-110, -32)
+
+[sub_resource type="Resource" id="Resource_xo8di"]
+script = ExtResource("2_jiubb")
+tipo = "casa_c"
+posicion = Vector2(-95, -32)
+
+[sub_resource type="Resource" id="Resource_rypj1"]
+script = ExtResource("2_jiubb")
+tipo = "casa_c"
+posicion = Vector2(-50, -32)
+
+[sub_resource type="Resource" id="Resource_arlcn"]
+script = ExtResource("2_jiubb")
+tipo = "casa_c"
+posicion = Vector2(-40, -32)
+
+[sub_resource type="Resource" id="Resource_3xnyg"]
+script = ExtResource("2_jiubb")
+tipo = "casa_c"
+posicion = Vector2(5, -32)
+
+[sub_resource type="Resource" id="Resource_ag7gl"]
+script = ExtResource("2_jiubb")
+tipo = "casa_c"
+posicion = Vector2(20, -32)
+
+[sub_resource type="Resource" id="Resource_3scn7"]
+script = ExtResource("2_jiubb")
+tipo = "casa_c"
+posicion = Vector2(40, -32)
+
+[sub_resource type="Resource" id="Resource_7p3v6"]
+script = ExtResource("2_jiubb")
+tipo = "casa_c"
+posicion = Vector2(60, -32)
+
+[sub_resource type="Resource" id="Resource_7kv6d"]
+script = ExtResource("2_jiubb")
+tipo = "torre"
+posicion = Vector2(72, -42)
+
+[sub_resource type="Resource" id="Resource_4ti0n"]
+script = ExtResource("2_jiubb")
+tipo = "fuerte"
+posicion = Vector2(138, 0)
+
+[sub_resource type="Resource" id="Resource_ft3s1"]
+script = ExtResource("2_jiubb")
+tipo = "muelle"
+posicion = Vector2(40, -7)
+largo = 33.0
+
+[sub_resource type="Resource" id="Resource_d4m0g"]
+script = ExtResource("2_jiubb")
+tipo = "canon_costa"
+posicion = Vector2(131, 7.5)
+sobre = 29
+
+[sub_resource type="Resource" id="Resource_xndny"]
+script = ExtResource("2_jiubb")
+tipo = "canon_costa"
+posicion = Vector2(136, 7.5)
+sobre = 29
+
+[sub_resource type="Resource" id="Resource_30hxl"]
+script = ExtResource("2_jiubb")
+tipo = "canon_costa"
+posicion = Vector2(141, 7.5)
+sobre = 29
+
+[sub_resource type="Resource" id="Resource_3ciiu"]
+script = ExtResource("2_jiubb")
+tipo = "canon_costa"
+posicion = Vector2(146, 7.5)
+sobre = 29
+
+[resource]
+script = ExtResource("3_jo70a")
+nombre = "Charlotte Amalie"
+nacion = "dinamarca"
+servicios = PackedStringArray("comerciar", "reparar")
+latitud = 18.3393
+longitud = -64.935
+kit = ExtResource("1_lau8p")
+piezas = Array[ExtResource("2_jiubb")]([SubResource("Resource_kjqpf"), SubResource("Resource_exwd2"), SubResource("Resource_ulsr5"), SubResource("Resource_dnvw0"), SubResource("Resource_2k23h"), SubResource("Resource_bmysn"), SubResource("Resource_ohyoj"), SubResource("Resource_f71b1"), SubResource("Resource_xlfyt"), SubResource("Resource_anqnv"), SubResource("Resource_uextj"), SubResource("Resource_6l35x"), SubResource("Resource_3p8dr"), SubResource("Resource_d8nul"), SubResource("Resource_ffup8"), SubResource("Resource_qd8t7"), SubResource("Resource_w382s"), SubResource("Resource_nrckc"), SubResource("Resource_yjcr5"), SubResource("Resource_12mpp"), SubResource("Resource_pn8cy"), SubResource("Resource_xo8di"), SubResource("Resource_rypj1"), SubResource("Resource_arlcn"), SubResource("Resource_3xnyg"), SubResource("Resource_ag7gl"), SubResource("Resource_3scn7"), SubResource("Resource_7p3v6"), SubResource("Resource_7kv6d"), SubResource("Resource_4ti0n"), SubResource("Resource_ft3s1"), SubResource("Resource_d4m0g"), SubResource("Resource_xndny"), SubResource("Resource_30hxl"), SubResource("Resource_3ciiu")])
+nota = "Capital de las Indias Occidentales Danesas (Compañía danesa de las Indias Occidentales y Guinea); llamada Taphus hasta 1691. Hacia 1715: unas pocas decenas de casas de comerciantes junto al puerto, Fort Christian (1671-1680) a levante, y la torre Skytsborg (1679) en el alto. Puerto libre y neutral: comercio con todas las naciones, incluidos piratas y contrabandistas. La compañía brandeburguesa tuvo factoría aquí hasta 1735. Dudoso: el número exacto de casas y si la iglesia luterana estaba ya fuera del fuerte (aquí se pone fuera)."

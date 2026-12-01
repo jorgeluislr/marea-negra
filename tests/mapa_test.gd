@@ -26,16 +26,41 @@ static func correr(m: MarcoPruebas, arbol: SceneTree) -> void:
 		await _carta(m, arbol, arch)
 	if m.escenario("flechas"):
 		await _flechas(m, arbol)
+	if m.escenario("carta_a_pie"):
+		await _carta_a_pie(m, arbol)
 	if m.escenario("vegetacion"):
 		await _vegetacion(m, arbol, arch)
+	if m.escenario("manglar"):
+		await _manglar(m, arbol, arch)
 	if m.escenario("palmera"):
 		_palmera(m, arbol)
 	if m.escenario("plantas"):
 		_plantas(m, arbol)
+	if m.escenario("palma_real"):
+		_palma_real(m, arbol)
+	if m.escenario("ceiba"):
+		_ceiba(m, arbol)
 	if m.escenario("hojas"):
 		_hojas(m, arbol)
+	if m.escenario("almacigo"):
+		_almacigo(m, arbol)
+	if m.escenario("cactus"):
+		_cactus(m, arbol)
+	if m.escenario("maguey"):
+		_maguey(m, arbol)
+	if m.escenario("platano"):
+		_platano(m, arbol)
+	if m.escenario("cana"):
+		_cana(m, arbol)
+	if m.escenario("encarar"):
+		_encarar(m, arbol)
 	if m.escenario("arranque"):
 		_arranque_pruebas(m, arbol, arch)
+	if m.escenario("costuras"):
+		_costuras(m, arbol)
+	# El último: lleva el barco a Tierra Firme y lo devuelve.
+	if m.escenario("a_pie"):
+		await _a_pie(m, arbol)
 
 
 ## Lo que se guarda de cada isla y lo que se puede preguntar sin cargarla.
@@ -441,6 +466,80 @@ static func _flechas(m: MarcoPruebas, arbol: SceneTree) -> void:
 		org.recentrar(Vector3(-2000, 0, 0))
 		await arbol.physics_frame
 
+## A pie la carta marca al PERSONAJE, con su orientación, y sigue marcando el barco para saber dónde
+## quedó fondeado. Se abre centrada en el personaje, que es quien tiene que orientarse. Las dos
+## marcas van en ABSOLUTO: se fuerza un recentrado de 3 km con el personaje lejos del barco y se
+## comparan con lo que había antes, porque leída la posición en escena tal cual la marca se iría
+## con el recentrado.
+static func _carta_a_pie(m: MarcoPruebas, arbol: SceneTree) -> void:
+	var c := arbol.get_first_node_in_group("carta")
+	var b := UtilesPruebas.barco(arbol)
+	var o := arbol.root.get_node_or_null("Origen")
+	if not m.comprobar(c != null and b != null and o != null, "hay carta, barco y origen"):
+		return
+	await UtilesPruebas.al_timon(arbol)
+	b.call("set_ancla", true)
+	await UtilesPruebas.tecla(arbol, KEY_F)
+	for i in 30:
+		await arbol.physics_frame
+	var j := b.get("_jugador") as Node3D
+	if not m.comprobar(j != null, "el personaje baja a cubierta con F"):
+		return
+	# Fuera del barco, a 400 m y mirando a un rumbo que no es el de la proa. Quieto.
+	b.call("hombre_al_agua", j)
+	j.set_physics_process(false)
+	j.global_position = b.global_position + Vector3(260.0, 0.0, -305.0)
+	j.global_rotation = Vector3(0.0, b.global_rotation.y + deg_to_rad(130.0), 0.0)
+	await arbol.physics_frame
+	var pj: Vector3 = o.a_global(j.global_position)
+	var pb: Vector3 = o.a_global(b.global_position)
+	for paso in ["al abrirla", "tras recentrar 3 km"]:
+		if paso != "al abrirla":
+			o.recentrar(Vector3(3000, 0, 0))
+			await arbol.physics_frame
+		await UtilesPruebas.tecla(arbol, KEY_M)
+		await arbol.process_frame
+		await arbol.process_frame
+		var mpp: float = c.get("metros_por_pixel")
+		var vista: Vector2 = c.get("vista_centro")
+		var centro: Vector2 = (c.call("interior") as Rect2).get_center()
+		var en_pantalla := func(p: Vector3) -> Vector2:
+			return centro + (Vector2(p.x, p.z) - vista) / mpp
+		m.casi(vista.distance_to(Vector2(pj.x, pj.z)), 0.0, mpp * 2.0,
+			"a pie, %s la carta se centra en el personaje (m)" % paso)
+		var mj := c.get("marca_jugador") as Control
+		if m.comprobar(mj != null and mj.is_visible_in_tree(), "%s, la carta marca al personaje" % paso):
+			m.menor_que(mj.global_position.distance_to(en_pantalla.call(pj)), 2.0,
+				"%s, la marca del personaje está en su posición absoluta (px)" % paso)
+			var mira := -j.global_transform.basis.z
+			var giro := rad_to_deg(Vector2(0, -1).angle_to(Vector2(mira.x, mira.z)))
+			m.menor_que(absf(wrapf(mj.rotation_degrees - giro, -180.0, 180.0)), 1.0,
+				"%s, y apunta hacia donde mira (grados)" % paso)
+		var mb := c.get("marca") as Control
+		m.comprobar(mb != null and mb.is_visible_in_tree(), "%s, el barco sigue marcado" % paso)
+		if mb != null:
+			m.menor_que(mb.global_position.distance_to(en_pantalla.call(pb)), 2.0,
+				"%s, donde quedó fondeado (px)" % paso)
+		await UtilesPruebas.tecla(arbol, KEY_M)
+		await arbol.process_frame
+	# Al timón: la carta vuelve a ser del barco y la marca del personaje se va.
+	await UtilesPruebas.tecla(arbol, KEY_F)
+	for i in 10:
+		await arbol.process_frame
+	await UtilesPruebas.tecla(arbol, KEY_M)
+	await arbol.process_frame
+	var mj2 := c.get("marca_jugador") as Control
+	m.comprobar(mj2 == null or not mj2.is_visible_in_tree(), "al timón, la carta no marca al personaje")
+	pb = o.a_global(b.global_position)
+	m.casi((c.get("vista_centro") as Vector2).distance_to(Vector2(pb.x, pb.z)), 0.0,
+		float(c.get("metros_por_pixel")) * 2.0, "y vuelve a centrarse en el barco (m)")
+	await UtilesPruebas.tecla(arbol, KEY_M)
+	await arbol.process_frame
+	o.recentrar(Vector3(-3000, 0, 0))
+	await arbol.physics_frame
+	b.call("set_ancla", false)
+
+
 static func _arrastrar(arbol: SceneTree, desde: Vector2, cuanto: Vector2) -> void:
 	var pos := desde
 	_boton(MOUSE_BUTTON_LEFT, true, pos)
@@ -575,10 +674,13 @@ static func _vegetacion(m: MarcoPruebas, arbol: SceneTree, arch: Archipielago) -
 	var esquina := Vector2(c.x, c.y) * float(rel.get("celda"))
 	var cota_orilla := float(veg.get("cota_orilla"))
 	var pend_max := float(veg.get("pendiente_max"))
-	var mal_altura := 0
+	var al_aire := 0
+	var hundidas := 0
+	var donde_aire := ""
 	var mojadas := 0
 	var en_roca := 0
 	var orilla_alta := 0
+	var donde_orilla := ""
 	var selva_baja := 0
 	var fuera := 0
 	var cuenta := PackedInt32Array([0, 0, 0, 0])
@@ -586,7 +688,18 @@ static func _vegetacion(m: MarcoPruebas, arbol: SceneTree, arch: Archipielago) -
 		var p := pts[i]
 		var q := esquina + Vector2(p.x, p.z)
 		var h := float(rel.call("altura_en", q))
-		mal_altura += 1 if absf(h - p.y) > 0.3 else 0
+		# El pie ENTERRADO (el usuario, 14-11-2026: en las pendientes se veían raíces y tronco huecos): en
+		# todo el pie de la planta (su radio medido en su modelo, por debajo de 0,3 m, al tamaño más grande)
+		# el suelo queda por encima de su base. Y no más hundida de lo que pide su pie.
+		var rp: float = _pie_modelo(veg.call("malla", esp[i])) * float(veg.get("escala")) * 1.25
+		var suelo_bajo := h
+		for k in 24:
+			var ang := TAU * (k + 0.5) / 24.0
+			suelo_bajo = minf(suelo_bajo, float(rel.call("altura_en", q + Vector2(cos(ang), sin(ang)) * rp)))
+		if suelo_bajo < p.y - 0.02:
+			al_aire += 1
+			donde_aire = "%s a %.2f m sobre el suelo (pie %.1f m)" % [esp[i], p.y - suelo_bajo, rp]
+		hundidas += 1 if p.y < suelo_bajo - 0.4 else 0
 		mojadas += 1 if h < 0.3 else 0
 		var hx := float(rel.call("altura_en", q + Vector2(4, 0))) - float(rel.call("altura_en", q - Vector2(4, 0)))
 		var hz := float(rel.call("altura_en", q + Vector2(0, 4))) - float(rel.call("altura_en", q - Vector2(0, 4)))
@@ -594,23 +707,39 @@ static func _vegetacion(m: MarcoPruebas, arbol: SceneTree, arch: Archipielago) -
 		en_roca += 1 if pend > pend_max + 0.05 else 0
 		var e := esp[i]
 		cuenta[mini(e, 3)] += 1
-		orilla_alta += 1 if e <= 1 and h > cota_orilla + 0.5 else 0
-		selva_baja += 1 if e == 2 and h < cota_orilla - 0.5 else 0
+		# Zonas (el usuario, 14-11-2026): palmeras y uva de playa en la PLAYA, donde el suelo es arena, no
+		# en la hierba; el manglar en lo bajo y llano DETRÁS de la playa, no en la orilla; la selva, fuera
+		# de la playa. La arena, la que pinta la tierra (`arena_en`, el `m_arena` de `tierra.gdshader`).
+		var arena := float(veg.call("arena_en", q, h))
+		var al_mar := _al_mar(rel, q) if e == Vegetacion.PALMERA or e == Vegetacion.MATORRAL or e == Vegetacion.MANGLE else 0.0
+		var mal := ((e == Vegetacion.PALMERA or e == Vegetacion.MATORRAL) and (arena < 0.4 or al_mar > float(veg.get("ancho_playa")) + 8.0)) \
+			or (e == Vegetacion.MANGLE and ((arena > 0.6 and al_mar < float(veg.get("ancho_playa")) - 8.0) \
+				or h > float(veg.get("cota_mangle")) + 0.3))
+		if mal:
+			orilla_alta += 1
+			donde_orilla = "especie %d en %s: %.2f m, arena %.2f, mar a %.0f m" % [e, q, h, arena, al_mar]
+		selva_baja += 1 if e == Vegetacion.SELVA and arena > 0.6 else 0
 		fuera += 1 if p.x < 0.0 or p.z < 0.0 or p.x > 1000.0 or p.z > 1000.0 else 0
-	m.comprobar(mal_altura == 0, "cada planta está apoyada en el suelo", "%d despegadas o enterradas" % mal_altura)
+	m.comprobar(al_aire == 0, "cada planta tiene el pie enterrado, también en pendiente", "%d al aire; %s" % [al_aire, donde_aire])
+	m.comprobar(hundidas == 0, "y ninguna se hunde más de lo que pide su pie", str(hundidas))
 	m.comprobar(mojadas == 0, "ninguna planta en el agua", str(mojadas))
 	m.menor_que(float(en_roca) / pts.size(), 0.01, "nada en la roca empinada (fracción)")
-	m.comprobar(orilla_alta == 0, "palmeras y manglar solo en la orilla", str(orilla_alta))
-	m.comprobar(selva_baja == 0, "la selva no baja a la orilla", str(selva_baja))
+	m.comprobar(orilla_alta == 0, "palmeras y uva en la arena, y el manglar detrás de la playa", "%d; %s" % [orilla_alta, donde_orilla])
+	m.comprobar(selva_baja == 0, "la selva no baja a la playa", str(selva_baja))
 	m.comprobar(fuera == 0, "todas dentro de su celda", str(fuera))
 	# La uva de playa crece en la ORILLA, entre las palmeras. Antes solo salía en lo empinado y a 1/12
 	# las laderas son suaves: en Tortola, ninguna (el usuario no encontró ni una en el juego).
 	var uva_orilla := 0
+	var uva_fuera := 0
 	for i in pts.size():
-		uva_orilla += 1 if esp[i] == 3 and pts[i].y <= cota_orilla else 0
+		var qq := esquina + Vector2(pts[i].x, pts[i].z)
+		var en_arena := float(veg.call("arena_en", qq, float(rel.call("altura_en", qq)))) > 0.4
+		uva_orilla += 1 if esp[i] == 3 and en_arena else 0
+		uva_fuera += 1 if esp[i] == 3 and not en_arena else 0
 	m.comprobar(cuenta[0] > 0 and cuenta[2] > 0 and cuenta[3] > 0, "Tortola tiene palmeras, selva y uva de playa",
 		"palmera %d, mangle %d, selva %d, matorral %d" % [cuenta[0], cuenta[1], cuenta[2], cuenta[3]])
 	m.mayor_que(float(uva_orilla), 20.0, "y la uva de playa sale en la orilla")
+	m.casi(float(uva_fuera), 0.0, 0.5, "y nunca lejos de la playa (el usuario: ni en la hierba ni en las laderas)")
 	# Densidad sobre la tierra emergida: ni calva ni más de lo que paga el presupuesto.
 	var h_celda: PackedFloat32Array = rel.call("leer", c)
 	var util := 0
@@ -665,7 +794,7 @@ static func _vegetacion(m: MarcoPruebas, arbol: SceneTree, arch: Archipielago) -
 		var hojas_mal := 0
 		var de_tarjetas := []
 		var de_hojas := []
-		for e in 4:
+		for e in Vegetacion.ESPECIES:
 			de_tarjetas.append(veg.call("malla", e))
 			if veg.has_method("malla_hojas") and veg.call("malla_hojas", e) != null:
 				de_hojas.append(veg.call("malla_hojas", e))
@@ -743,7 +872,7 @@ static func _vegetacion(m: MarcoPruebas, arbol: SceneTree, arch: Archipielago) -
 	var relevo: bool = veg.has_method("material_planta_lejos") \
 		and casi.call(veg.call("material_impostor"), "desde", cerca_m)
 	if veg.has_method("material_planta_lejos"):
-		for e in 4:
+		for e in Vegetacion.ESPECIES:
 			relevo = relevo and casi.call(veg.call("material_planta", e), "hasta", sombra_m) \
 				and casi.call(veg.call("material_planta_lejos", e), "desde", sombra_m) \
 				and casi.call(veg.call("material_planta_lejos", e), "hasta", cerca_m)
@@ -920,6 +1049,1521 @@ static func _palmera(m: MarcoPruebas, arbol: SceneTree) -> void:
 		m.menor_que(blanco, 0.02, "%s: sin ribete del fondo blanco (fracción de lo opaco casi blanco)" % nombre)
 
 
+## La palma real (el usuario, 3-11-2026): quinta especie, hecha por `blender_src/palmera.py -- real` desde
+## las imágenes de Meshy como el cocotero. Sale en lo ABIERTO de las laderas (donde la selva es rala)
+## con el número al azar que la selva no usa: ninguna planta de las que ya había cambia de sitio.
+static func _palma_real(m: MarcoPruebas, arbol: SceneTree) -> void:
+	var g := arbol.get_first_node_in_group("tierra")
+	var veg: Vegetacion = g.get("vegetacion") if g != null else null
+	if not m.comprobar(veg != null, "hay vegetación en el mundo"):
+		return
+	var consts: Dictionary = veg.get_script().get_script_constant_map()
+	if not m.comprobar(consts.has("PALMA_REAL") and consts.has("ESPECIES") and int(consts["ESPECIES"]) > int(consts["PALMA_REAL"]),
+			"la palma real es una especie más"):
+		return
+	var e: int = consts["PALMA_REAL"]
+	var malla := veg.malla(e)
+	if not m.comprobar(malla != null and malla.resource_path.contains("palma_real"),
+			"palma real: es su modelo, no el marcador", malla.resource_path if malla != null else ""):
+		return
+	var tris := 0
+	var lo := Vector3(INF, INF, INF)
+	var hi := -lo
+	var meneo_pie := 0.0
+	var meneo_max := 0.0
+	var por_punto := {}
+	var peor_ang := 0.0
+	for s in malla.get_surface_count():
+		var arr := malla.surface_get_arrays(s)
+		var v: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+		var nor: PackedVector3Array = arr[Mesh.ARRAY_NORMAL]
+		var ix = arr[Mesh.ARRAY_INDEX]
+		var col = arr[Mesh.ARRAY_COLOR]
+		tris += (ix.size() if ix != null else v.size()) / 3
+		for k in v.size():
+			lo = lo.min(v[k])
+			hi = hi.max(v[k])
+			var a: float = (col as PackedColorArray)[k].a if col != null else 0.0
+			if v[k].y < 0.3:
+				meneo_pie = maxf(meneo_pie, a)
+			meneo_max = maxf(meneo_max, a)
+			if a < 0.5:
+				var clave := Vector3i((v[k] * 1000.0).round())
+				if por_punto.has(clave):
+					peor_ang = maxf(peor_ang, rad_to_deg((por_punto[clave] as Vector3).angle_to(nor[k])))
+				else:
+					por_punto[clave] = nor[k]
+	var alto: float = consts["ALTO"][e]
+	var ancho: float = consts["ANCHO"][e]
+	# 800 desde que lleva el palmiche (el usuario, 4-11-2026): unos 200 triángulos de racimos.
+	m.menor_que(float(tris), 800.0, "palma real: es ligera (triángulos)")
+	m.casi(hi.y - lo.y, alto, alto * 0.15, "palma real: mide de alto lo que su impostor (m)")
+	m.casi(maxf(hi.x - lo.x, hi.z - lo.z), ancho, ancho * 0.25, "palma real: y de ancho (m)")
+	m.casi(lo.y, 0.0, 0.1, "palma real: con el pie en el origen (m)")
+	m.menor_que(meneo_pie, 0.05, "palma real: el pie no se mece")
+	m.mayor_que(meneo_max, 0.8, "palma real: y la punta de las frondas sí")
+	m.menor_que(peor_ang, 5.0, "palma real: el tronco se ve redondo (° entre normales en un punto)")
+	# La copa acaba en las frondas arqueadas, no en una punta (el usuario, 4-11-2026: las de arriba salían
+	# casi verticales y se juntaban en un pincho sobre el eje): el punto más alto de la palma es el lomo
+	# de una fronda que se abre, lejos del eje.
+	var cumbre := Vector3.ZERO
+	for s2 in malla.get_surface_count():
+		for p in (malla.surface_get_arrays(s2)[Mesh.ARRAY_VERTEX] as PackedVector3Array):
+			if p.y > cumbre.y:
+				cumbre = p
+	var abierto := Vector2(cumbre.x, cumbre.z).length()
+	m.mayor_que(abierto, 1.5, "palma real: la copa no acaba en punta (m del eje a lo más alto)")
+	# Bajo el capitel cuelgan los racimos de palmiche: tarjetas de ramitas con frutos, con meneo 0,52 en
+	# el alfa del color. `eje` es donde nacen las frondas (meneo 0,6), en lo alto del tronco.
+	var bases := PackedVector3Array()
+	var frutos := PackedVector3Array()
+	for s2 in malla.get_surface_count():
+		var arr2 := malla.surface_get_arrays(s2)
+		var col2: PackedColorArray = arr2[Mesh.ARRAY_COLOR]
+		var v2: PackedVector3Array = arr2[Mesh.ARRAY_VERTEX]
+		for k in v2.size():
+			if absf(col2[k].a - 0.6) < 0.005:
+				bases.append(v2[k])
+			elif absf(col2[k].a - 0.52) < 0.003:
+				frutos.append(v2[k])
+	var eje := Vector3.ZERO
+	for p in bases:
+		eje += p / bases.size()
+	m.mayor_que(float(frutos.size()), 30.0, "palma real: lleva racimos de palmiche (vértices)")
+	var bajo := frutos.size() > 0
+	for p in frutos:
+		bajo = bajo and p.y < eje.y - 0.5 and p.y > alto * 0.5
+	m.comprobar(bajo, "palma real: el palmiche cuelga bajo el capitel")
+	# Y el capitel sigue hacia arriba entre las frondas en un CONO que acaba en punta fina, como el de la
+	# palma de verdad (el usuario, 4-11-2026; se había quitado por un malentendido): lo más alto del
+	# capitel (meneo 0,55) queda a más de 1 m sobre donde nacen las frondas y casi en el eje.
+	var punta_cap := Vector3(0, -INF, 0)
+	for s2 in malla.get_surface_count():
+		var arr3 := malla.surface_get_arrays(s2)
+		var col3: PackedColorArray = arr3[Mesh.ARRAY_COLOR]
+		var v3: PackedVector3Array = arr3[Mesh.ARRAY_VERTEX]
+		for k in v3.size():
+			if absf(col3[k].a - 0.55) < 0.003 and v3[k].y > punta_cap.y:
+				punta_cap = v3[k]
+	m.mayor_que(punta_cap.y - eje.y, 1.0, "palma real: el capitel acaba en cono sobre las frondas (m)")
+	m.menor_que(Vector2(punta_cap.x - eje.x, punta_cap.z - eje.z).length(), 0.15,
+			"palma real: y su punta está en el eje (m)")
+	# Las frondas nacen de la superficie del capitel o de su cono, no de dentro, y en CAPAS (el usuario,
+	# 5-11-2026: las nuevas salen del centro, arriba, y las viejas van quedando abajo y por fuera hasta que
+	# se secan y caen). Atlas de 1152 de alto: frondas de 0 a 512, capitel de 512 a 640. El pie de cada
+	# fronda (el centro de los vértices de su u mínima) queda a menos de 8 cm de una cara del
+	# capitel; y las que suben (punta sobre el pie) nacen más arriba que las que caen.
+	var frondas := _tiras(malla, 0.0, 512.0 / 1152.0)
+	var capitel := _tris_tallo(malla, 512.0 / 1152.0, 640.5 / 1152.0)
+	var lejos_cap := 0.0
+	var donde_cap := ""
+	var suben := 0.0
+	var n_suben := 0
+	var caen := 0.0
+	var n_caen := 0
+	for f in frondas:
+		var pie := Vector3.ZERO
+		var vistos: Array = []
+		for q in f["pies"]:
+			if not vistos.has(q):
+				vistos.append(q)
+				pie += q
+		pie /= maxi(vistos.size(), 1)
+		var d := INF
+		for tri in capitel:
+			d = minf(d, _dist_tri(pie, tri[0], tri[1], tri[2]))
+		if d > lejos_cap:
+			donde_cap = "pie %s, punta %s" % [pie, f["punta"]]
+		lejos_cap = maxf(lejos_cap, d)
+		if (f["punta"] as Vector3).y > pie.y:
+			suben += pie.y
+			n_suben += 1
+		else:
+			caen += pie.y
+			n_caen += 1
+	m.mayor_que(float(frondas.size()), 15.5, "palma real: frondas sueltas, cada una con su pie")
+	# Las frondas salen JUNTAS, en espiral alrededor del tronco como las hojas del maguey, con su tallo
+	# grueso de la imagen (el usuario, 5-11-2026: con tallos modelados y repartidas por 1,6 m de cono se
+	# veían muy dispersas; el tallo basta con la imagen). Sus pies, en menos de 0,9 m de alto. Y el capitel
+	# y su cono son UNA pieza que acaba en punta (con vainas alrededor se veían dos troncos).
+	var pie_alto := -INF
+	var pie_bajo := INF
+	var c_pies := Vector3.ZERO
+	for f in frondas:
+		pie_alto = maxf(pie_alto, (f["pie"] as Vector3).y)
+		pie_bajo = minf(pie_bajo, (f["pie"] as Vector3).y)
+		c_pies += (f["pie"] as Vector3) / frondas.size()
+	var r_pies := 0.0
+	for f in frondas:
+		r_pies = maxf(r_pies, Vector2((f["pie"] as Vector3).x - c_pies.x, (f["pie"] as Vector3).z - c_pies.z).length())
+	m.menor_que(pie_alto - pie_bajo, 0.6, "palma real: las frondas salen juntas (m de alto entre sus pies)")
+	# Y apretadas alrededor del eje, donde el capitel ya se cierra en el cono (el usuario, 5-11-2026: "baja
+	# un poco el cono, así hay menos perímetro que cubrir con las hojas"), para que se solapen en espiral.
+	m.menor_que(r_pies, 0.2, "palma real: y apretadas alrededor del eje (m del eje al pie más lejano)")
+	var piezas_cap := _tiras(malla, 512.0 / 1152.0, 640.5 / 1152.0)
+	# El capitel no es más grueso que en su imagen (el usuario, 5-11-2026: "muy grueso en proporción a las
+	# hojas; en la foto el tronco es más fino ahí"): medido en la imagen, ~0,30 m de radio donde empieza
+	# el verde. El aro más bajo del capitel: sus vértices, alrededor de su centro.
+	var aro_bajo: Array = []
+	for pz in piezas_cap:
+		for q in pz["pts"]:
+			if aro_bajo.is_empty() or (q as Vector3).y < (aro_bajo[0] as Vector3).y - 0.01:
+				aro_bajo = [q]
+			elif absf((q as Vector3).y - (aro_bajo[0] as Vector3).y) <= 0.01 and not aro_bajo.has(q):
+				aro_bajo.append(q)     # sin repetidos: si no, el centro se va hacia los que más se repiten
+	var c_aro := Vector3.ZERO
+	for q in aro_bajo:
+		c_aro += q / aro_bajo.size()
+	var r_aro := 0.0
+	for q in aro_bajo:
+		r_aro = maxf(r_aro, Vector2(q.x - c_aro.x, q.z - c_aro.z).length())
+	m.menor_que(r_aro, 0.33, "palma real: el capitel tan fino como en su imagen (m de radio donde empieza)",
+			"a %.2f m, %d vértices" % [c_aro.y, aro_bajo.size()])
+	m.casi(float(piezas_cap.size()), 1.0, 0.5, "palma real: el capitel y su cono son una sola pieza")
+	m.menor_que(lejos_cap, 0.08, "palma real: las frondas nacen en la superficie del capitel (m, la más lejana)", donde_cap)
+	var capas := suben / n_suben - caen / n_caen if n_suben > 0 and n_caen > 0 else -1.0
+	# Por encima, pero poco: las vueltas de la espiral van juntas (el usuario, 5-11-2026: 3 cm por vuelta; antes pedía 0,25 m).
+	m.mayor_que(capas, 0.01,
+			"palma real: en capas, las que suben nacen más arriba que las que caen (m)",
+			"%d suben, %d caen" % [n_suben, n_caen])
+	# La espiral se tiene que VER, como en el maguey (el usuario, 5-11-2026): de una fronda a la siguiente
+	# más baja, el pie avanza poco alrededor del eje, en el mismo sentido. Con el ángulo de oro (137°) las
+	# vecinas en altura quedaban en lados opuestos y no se leía ninguna espiral.
+	var por_alto := frondas.duplicate()
+	por_alto.sort_custom(func(a, b): return (a["pie"] as Vector3).y > (b["pie"] as Vector3).y)
+	var paso_medio := 0.0
+	var mismo_sentido := 0
+	for i in por_alto.size() - 1:
+		var p0: Vector3 = por_alto[i]["pie"]
+		var p1: Vector3 = por_alto[i + 1]["pie"]
+		var a0 := atan2(p0.z - c_pies.z, p0.x - c_pies.x)
+		var a1 := atan2(p1.z - c_pies.z, p1.x - c_pies.x)
+		var da := wrapf(a1 - a0, -PI, PI)
+		paso_medio += absf(rad_to_deg(da)) / (por_alto.size() - 1)
+		mismo_sentido += 1 if da > 0.0 else 0
+	m.menor_que(paso_medio, 60.0, "palma real: las frondas en espiral (° de una a la siguiente más baja)")
+	# Las vueltas, juntas (el usuario, 5-11-2026: "muy separada cada vuelta"): una vuelta (8 frondas) más
+	# abajo, el pie baja poco, y así cada línea de la espiral solapa a la anterior. Y dentro de la línea las
+	# frondas no se solapan: donde acaba una empieza la otra (el ancho de sus pies cabe entre ellas).
+	var bajada := 0.0
+	var n_vuelta := por_alto.size() / 2
+	for i in por_alto.size() - n_vuelta:
+		bajada += ((por_alto[i]["pie"] as Vector3).y - (por_alto[i + n_vuelta]["pie"] as Vector3).y) / (por_alto.size() - n_vuelta)
+	# Como mucho 3 cm de una línea a la siguiente (el usuario, 5-11-2026).
+	m.menor_que(bajada, 0.03, "palma real: las vueltas de la espiral juntas (m que baja el pie en una vuelta)")
+	var solape := 0.0
+	for i in por_alto.size() - 1:
+		var anchos: Array = []
+		for f in [por_alto[i], por_alto[i + 1]]:
+			var w := 0.0
+			for a in f["pies"]:
+				for b in f["pies"]:
+					w = maxf(w, (a as Vector3).distance_to(b))
+			anchos.append(w)
+		var sep := (por_alto[i]["pie"] as Vector3).distance_to(por_alto[i + 1]["pie"])
+		solape = maxf(solape, (anchos[0] + anchos[1]) / 2.0 - sep)
+	m.menor_que(solape, 0.01, "palma real: en la línea de la espiral las frondas no se solapan (m que se pisan)")
+	var sentido := maxi(mismo_sentido, por_alto.size() - 1 - mismo_sentido)
+	m.mayor_que(float(sentido), por_alto.size() - 2.5, "palma real: y la espiral gira siempre hacia el mismo lado")
+	# El capitel pasa al cono REDONDEADO (el usuario, 5-11-2026: "redondear las normales entre el cilindro y
+	# el cono"): en su perfil (radio contra altura, aro a aro) no hay quiebros de más de 6°: con
+	# pocos aros el sombreado suavizado no basta para esconder la esquina.
+	var aros_cap := {}
+	for pz in piezas_cap:
+		for q in pz["pts"]:
+			var clave := int(round((q as Vector3).y * 100.0))
+			if not aros_cap.has(clave):
+				aros_cap[clave] = []
+			if not (aros_cap[clave] as Array).has(q):
+				(aros_cap[clave] as Array).append(q)
+	var perfil: Array = []
+	for clave in aros_cap.keys():
+		var vs: Array = aros_cap[clave]
+		if vs.size() < 3:
+			continue     # la punta del cono
+		var cc := Vector3.ZERO
+		for q in vs:
+			cc += q / vs.size()
+		var rr := 0.0
+		for q in vs:
+			rr += Vector2(q.x - cc.x, q.z - cc.z).length() / vs.size()
+		perfil.append(Vector2(rr, cc.y))
+	perfil.sort_custom(func(a, b): return a.y < b.y)
+	var quiebro := 0.0
+	var donde_q := ""
+	for i in range(1, perfil.size() - 1):
+		var d0: Vector2 = perfil[i] - perfil[i - 1]
+		var d1: Vector2 = perfil[i + 1] - perfil[i]
+		var giro_p := rad_to_deg(absf(d0.angle_to(d1)))
+		if giro_p > quiebro:
+			quiebro = giro_p
+			donde_q = "a %.2f m, radio %.3f" % [perfil[i].y, perfil[i].x]
+	m.menor_que(quiebro, 6.0, "palma real: el capitel pasa al cono sin quiebro (°)", donde_q + " " + str(perfil))
+	var imp: Texture2D = veg.impostores[e] if veg.impostores.size() > e else null
+	m.comprobar(imp != null and imp.resource_path.contains("palma_real"), "palma real: tiene su imagen de lejos")
+	var mi := veg.material_impostor()
+	m.comprobar(mi != null and int(mi.get_shader_parameter("especies")) == int(consts["ESPECIES"]),
+		"el atlas de impostores tiene una columna por especie")
+	# Dónde sale: en la ladera abierta sí, en la selva espesa casi nunca, y las demás no se mueven.
+	var abierta := 0
+	var espesa := 0
+	var movidas := 0
+	for i in 1000:
+		var t := (i + 0.5) / 1000.0
+		var en_abierto := veg.especie_en(10.0, 0.05, 0.1, t)
+		var en_espeso := veg.especie_en(10.0, 0.05, 0.9, t)
+		abierta += 1 if en_abierto == e else 0
+		espesa += 1 if en_espeso == e else 0
+		var p := lerpf(veg.prob_selva_min, veg.prob_selva_max, smoothstep(0.3, 0.7, 0.1))
+		movidas += 1 if t < p and en_abierto != Vegetacion.SELVA else 0
+	m.mayor_que(float(abierta), 20.0, "palma real: sale en la ladera abierta (de 1000 candidatos)")
+	m.menor_que(float(espesa), 5.0, "palma real: y casi nunca dentro de la selva espesa")
+	m.casi(float(movidas), 0.0, 0.5, "palma real: sin quitarle sitio a la selva que ya había")
+
+
+## La ceiba (el usuario, 4-11-2026): sexta especie, el árbol grande y suelto de la selva, hecho por
+## `blender_src/plantas.py -- ceiba` como la caoba (ramas, ramitos de hojas de Meshy y su modelo de hojas
+## sueltas), con fuste recto y aletas en el pie. Sale dentro de la selva ESPESA, pocas, con la parte de la
+## tirada que nadie usa.
+## Los ramilletes (el modelo de 60 m a `distancia_cerca`) giran cada tarjeta de hojas hacia la cámara:
+## de perfil se veía que eran planos (el usuario, 4-11-2026). El sombreador rehace el centro de la
+## tarjeta desde cada vértice (`VERTEX`, `NORMAL` y su desplazamiento en el plano en `UV2`, sobre una base
+## que sale solo de la normal) y la vuelve a montar de cara a la cámara: aquí se comprueba que los
+## vértices de una misma cara den el MISMO centro (si no, la tarjeta se deshace), que solo las plantas
+## con ramas lo lleven (las frondas de las palmas nacen del tronco) y que las hojas sueltas no.
+static func _encarar(m: MarcoPruebas, arbol: SceneTree) -> void:
+	var g := arbol.get_first_node_in_group("tierra")
+	var veg: Vegetacion = g.get("vegetacion") if g != null else null
+	if not m.comprobar(veg != null, "hay vegetación en el mundo"):
+		return
+	var nombres := ["palmera", "mangle", "selva", "matorral", "palma real", "ceiba", "almácigo", "cactus", "maguey", "plátano", "caña"]
+	for e in Vegetacion.ESPECIES:
+		var nombre: String = nombres[e]
+		# Sin tarjetas de hojas (las palmas y el plátano, con hojas nacidas del tronco, y el cactus y el
+		# maguey, sin tarjetas), nada que girar.
+		var platano := int(veg.get_script().get_script_constant_map().get("PLATANO", -1))
+		var cana := int(veg.get_script().get_script_constant_map().get("CANA", -1))
+		var palma: bool = Vegetacion.es_palma(e) or not _tiene_hojas(veg.malla(e)) or e == platano or e == cana
+		var esperado := 0.0 if palma else 1.0
+		m.casi(_param(veg.material_planta(e), "encarar"), esperado, 0.001,
+				"%s: los ramilletes %sencaran la cámara (con sombra)" % [nombre, "no " if palma else ""])
+		m.casi(_param(veg.material_planta_lejos(e), "encarar"), esperado, 0.001,
+				"%s: y sin sombra" % nombre)
+		m.casi(_param(veg.material_hojas(e), "encarar"), 0.0, 0.001,
+				"%s: las hojas sueltas no (nacen de su ramita)" % nombre)
+		if palma:
+			continue
+		var malla := veg.malla(e)
+		var arr := malla.surface_get_arrays(0)
+		var uv2 = arr[Mesh.ARRAY_TEX_UV2]
+		if not m.comprobar(uv2 != null and (uv2 as PackedVector2Array).size() > 0,
+				"%s: los ramilletes llevan el desplazamiento en UV2" % nombre):
+			continue
+		var v: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+		var n: PackedVector3Array = arr[Mesh.ARRAY_NORMAL]
+		var col: PackedColorArray = arr[Mesh.ARRAY_COLOR]
+		var ix: PackedInt32Array = arr[Mesh.ARRAY_INDEX]
+		var peor := 0.0
+		var tarjetas := 0
+		var mayor := 0.0
+		for t in range(0, ix.size(), 3):
+			if col[ix[t]].a < 0.6:
+				continue
+			tarjetas += 1
+			var c0 := Vector3.ZERO
+			for k in 3:
+				var i := ix[t + k]
+				var c := _centro_tarjeta(v[i], n[i], (uv2 as PackedVector2Array)[i])
+				mayor = maxf(mayor, (uv2 as PackedVector2Array)[i].length())
+				if k == 0:
+					c0 = c
+				else:
+					peor = maxf(peor, c.distance_to(c0))
+		m.comprobar(tarjetas > 0, "%s: hay tarjetas de hojas" % nombre)
+		m.menor_que(peor, 0.01, "%s: los vértices de cada cara dan el mismo centro (m)" % nombre)
+		m.comprobar(mayor > 0.2, "%s: el desplazamiento no es cero" % nombre, "%.2f m" % mayor)
+
+
+## Radio mediano de los aros de 7 lados a los que pertenecen `pts`: la distancia de cada vértice a su
+## vecino más cercano es la cuerda, 2·sen(π/7) = 0,868 veces el radio.
+static func _radio_aros(pts: PackedVector3Array) -> float:
+	var d: Array[float] = []
+	for p in pts:
+		var mejor := INF
+		for q in pts:
+			if q != p:
+				mejor = minf(mejor, p.distance_to(q))
+		if mejor < INF:
+			d.append(mejor / 0.868)
+	d.sort()
+	return d[d.size() / 2] if not d.is_empty() else 0.0
+
+
+## Los manglares como AGRUPACIONES no accesibles (el usuario, 14-11-2026): árboles de verdad solo en el
+## borde que se ve desde fuera; dentro, ningún modelo, sino imágenes de mangle que lo simulan; y no se puede
+## entrar. Se mira en la celda de Anegada con más interior.
+##
+## Lo que se comprueba casa con la hondura que usa `poblar` (`datos["hondo"]`), y aparte se mira que esa
+## zona sea de verdad tierra baja y llana que no es playa.
+static func _manglar(m: MarcoPruebas, arbol: SceneTree, arch: Archipielago) -> void:
+	var g := arbol.get_first_node_in_group("tierra")
+	var rel: Relieve = g.get("relieve") if g != null else null
+	var veg: Vegetacion = g.get("vegetacion") if g != null else null
+	if not m.comprobar(rel != null and veg != null, "hay relieve y vegetación en el mundo"):
+		return
+	var t0 := 0.0
+	while t0 < 10.0 and not rel.listo():
+		await arbol.process_frame
+		t0 += arbol.root.get_process_delta_time()
+	# Anegada: la isla llana de las Vírgenes, con lagunas y tierra baja detrás de la playa. En Tortola el
+	# manglar son franjas estrechas, casi todo borde.
+	var tor := _isla(arch, "Anegada")
+	if not m.comprobar(tor != null, "Anegada está en el archipiélago"):
+		return
+	var lim := tor.limites()
+	var c0 := rel.celda_de(lim.position)
+	var c1 := rel.celda_de(lim.end)
+	var c := Vector2i.ZERO
+	var datos := {}
+	var mejor := -1
+	for cz in range(c0.y, c1.y + 1):
+		for cx in range(c0.x, c1.x + 1):
+			var cc := Vector2i(cx, cz)
+			if not rel.tiene(cc):
+				continue
+			var d := veg.poblar(rel, cc)
+			var n := (d.get("interior", PackedVector3Array()) as PackedVector3Array).size()
+			if n > mejor:
+				mejor = n
+				c = cc
+				datos = d
+	var esquina := Vector2(c.x, c.y) * rel.celda
+	if not m.comprobar((datos.get("interior", PackedVector3Array()) as PackedVector3Array).size() > 0,
+			"el manglar de Anegada tiene interior", "celda %s" % c):
+		return
+	# Sin techo ni falda (el usuario, 14-11-2026: la falda era una rampa por fuera de los mangles, con la
+	# imagen de las hojas y no la del tronco): el interior lo hacen solo las imágenes de mangle.
+	m.comprobar(not datos.has("techo"), "sin techo ni falda: el interior son imágenes de mangle")
+	var borde: float = veg.get("borde_agrupacion") if veg.get("borde_agrupacion") != null else 12.0
+	# La hondura que usa `poblar` (por nodo de 4 m: 0 fuera, 1 en la linde, ... `tope` en lo hondo). Primero,
+	# que esa zona es de verdad la del manglar: tierra baja y llana que no es playa (muestra de nodos).
+	var hondo: PackedByteArray = datos.get("hondo", PackedByteArray())
+	if not m.comprobar(hondo.size() == 251 * 251, "poblar dice la hondura de cada nodo en el manglar"):
+		return
+	var k_borde := int(ceil(borde / 4.0))
+	var tope := 0
+	for v in hondo:
+		tope = maxi(tope, v)
+	var mal_zona := 0
+	var donde_z := ""
+	var vistos := 0
+	for k in range(0, hondo.size(), 97):
+		if hondo[k] == 0:
+			continue
+		vistos += 1
+		var q := esquina + Vector2(k % 251, k / 251) * 4.0
+		var h := rel.altura_en(q)
+		var hx := rel.altura_en(q + Vector2(4, 0)) - rel.altura_en(q - Vector2(4, 0))
+		var hz := rel.altura_en(q + Vector2(0, 4)) - rel.altura_en(q - Vector2(0, 4))
+		var pend := 1.0 - Vector3(-hx, 16.0, -hz).normalized().y
+		var playa := veg.arena_en(q, h) > 0.6 and _al_mar(rel, q) < veg.ancho_playa - 8.0
+		if h > veg.cota_mangle + 0.1 or pend > veg.pendiente_mangle + 0.01 or playa:
+			mal_zona += 1
+			donde_z = "%s: %.2f m, pendiente %.3f, playa %s" % [q, h, pend, playa]
+	m.mayor_que(float(vistos), 20.0, "hay manglar en la celda (nodos mirados)")
+	m.casi(float(mal_zona), 0.0, 0.5, "y es tierra baja y llana, no playa", donde_z)
+	# 1. Árboles de verdad solo en el borde: ningún mangle en un nodo más hondo que la franja del borde.
+	var pts: PackedVector3Array = datos["puntos"]
+	var esp: PackedByteArray = datos["especies"]
+	var mangles := 0
+	var dentro := 0
+	for i in pts.size():
+		if esp[i] != Vegetacion.MANGLE:
+			continue
+		mangles += 1
+		var ni := clampi(roundi(pts[i].x / 4.0), 0, 250)
+		var nj := clampi(roundi(pts[i].z / 4.0), 0, 250)
+		dentro += 1 if hondo[nj * 251 + ni] > k_borde else 0
+	m.mayor_que(float(mangles), 20.0, "el borde del manglar son mangles de verdad")
+	m.casi(float(dentro), 0.0, 0.5, "y dentro, a más del borde de la linde, ninguno")
+	# 2. Lo hondo lo cubren las imágenes: cada nodo hondo tiene una a menos de 6 m.
+	var interiores: Array[Vector2i] = []
+	for k in range(0, hondo.size(), 13):
+		if hondo[k] == tope:
+			interiores.append(Vector2i(k % 251, k / 251))
+	var imagenes: PackedVector3Array = datos.get("interior", PackedVector3Array())
+	var sin_imagen := 0
+	for nd: Vector2i in interiores.slice(0, 80):
+		var cerca := false
+		for q in imagenes:
+			if Vector2(q.x, q.z).distance_to(Vector2(nd) * 4.0) < 6.0:
+				cerca = true
+				break
+		sin_imagen += 0 if cerca else 1
+	m.mayor_que(float(interiores.size()), 3.0, "hay interior de manglar que cubrir (nodos)")
+	m.casi(float(sin_imagen), 0.0, 0.5, "y todo él lleno de imágenes de mangle (nodos hondos sin una a 6 m)")
+	# El interior se rellena de IMÁGENES de mangle a la altura de las copas (el usuario, 14-11-2026: el
+	# techo plano se veía desde arriba como una alfombra): puntos solo de lo hondo, y en los buffers de
+	# los impostores con la marca de «siempre impostor» (el cuarto dato propio a 1), que el sombreador
+	# dibuja también de cerca.
+	var interior: PackedVector3Array = datos.get("interior", PackedVector3Array())
+	var fuera_de_lo_hondo := 0
+	for q in interior:
+		var ni := clampi(roundi(q.x / 4.0), 0, 250)
+		var nj := clampi(roundi(q.z / 4.0), 0, 250)
+		fuera_de_lo_hondo += 1 if hondo[nj * 251 + ni] <= k_borde else 0
+	m.mayor_que(float(interior.size()), 50.0, "el interior se rellena de imágenes de mangle")
+	m.casi(float(fuera_de_lo_hondo), 0.0, 0.5, "solo en lo hondo, detrás de los de verdad")
+	var marcados := 0
+	for e in datos["lejos"]:
+		var buf: PackedFloat32Array = e["buffer"]
+		for i in int(e["n"]):
+			marcados += 1 if buf[i * 16 + 15] > 0.5 else 0
+	m.casi(float(marcados), float(interior.size()), 0.5, "y van a los impostores marcados para verse también de cerca")
+	var sh := load("res://assets/shaders/vegetacion_impostor.gdshader") as Shader
+	m.comprobar(sh != null and sh.code.contains("INSTANCE_CUSTOM.a"), "el sombreador de impostores lee esa marca")
+	# 3. No se puede entrar: de cada nodo hondo hasta el nodo de fuera más cercano (hondura 0), a 1 m del
+	#    suelo, se cruza un muro.
+	var muros: PackedVector3Array = datos.get("muros", PackedVector3Array())
+	var sin_muro := 0
+	for nd: Vector2i in interiores.slice(0, 30):
+		var fuera := Vector2i(-1, -1)
+		for r2 in range(1, 60):
+			for dj in range(-r2, r2 + 1):
+				for di in range(-r2, r2 + 1):
+					if maxi(absi(di), absi(dj)) != r2:
+						continue
+					var f2 := nd + Vector2i(di, dj)
+					if f2.x >= 0 and f2.y >= 0 and f2.x < 251 and f2.y < 251 and hondo[f2.y * 251 + f2.x] == 0:
+						fuera = f2
+						break
+				if fuera.x >= 0:
+					break
+			if fuera.x >= 0:
+				break
+		if fuera.x < 0:
+			continue
+		var qd := esquina + Vector2(nd) * 4.0
+		var qf := esquina + Vector2(fuera) * 4.0
+		var desde := Vector3(nd.x * 4.0, rel.altura_en(qd) + 1.0, nd.y * 4.0)
+		var hasta := Vector3(fuera.x * 4.0, rel.altura_en(qf) + 1.0, fuera.y * 4.0)
+		var cruza := false
+		for t in range(0, muros.size(), 3):
+			if Geometry3D.segment_intersects_triangle(desde, hasta, muros[t], muros[t + 1], muros[t + 2]) != null:
+				cruza = true
+				break
+		sin_muro += 0 if cruza else 1
+	m.casi(float(sin_muro), 0.0, 0.5, "no se puede entrar: hacia fuera siempre hay un muro")
+	# 4. El manglar está RODEADO de mangles de verdad (el usuario, 14-11-2026): a lo largo de toda la linde
+	#    (cada tramo de muro), hay un mangle a menos de 3 m.
+	var mangles_xz: Array[Vector2] = []
+	for i in pts.size():
+		if esp[i] == Vegetacion.MANGLE:
+			mangles_xz.append(Vector2(pts[i].x, pts[i].z))
+	var sin_arbol := 0
+	var tramos := 0
+	var donde_t := ""
+	for t in range(0, muros.size(), 6):
+		tramos += 1
+		var medio := (Vector2(muros[t].x, muros[t].z) + Vector2(muros[t + 1].x, muros[t + 1].z)) * 0.5
+		var cerca := false
+		for q in mangles_xz:
+			if q.distance_to(medio) < 3.0:
+				cerca = true
+				break
+		if not cerca:
+			sin_arbol += 1
+			donde_t = str(esquina + medio)
+	m.mayor_que(float(tramos), 10.0, "la linde tiene tramos")
+	m.casi(float(sin_arbol), 0.0, 0.5, "y en toda ella hay mangles de verdad (tramos sin uno a menos de 3 m)", donde_t)
+	# 4. Y el gestor pone los muros en el mundo, y ningún techo.
+	var foco := Node3D.new()
+	arbol.current_scene.add_child(foco)
+	g.set("foco", foco)
+	var o2 := arbol.root.get_node_or_null("Origen")
+	var centro := esquina + Vector2(500, 500)
+	foco.global_position = Vector3(centro.x, 0, centro.y) - (Vector3(o2.x, 0, o2.z) if o2 != null else Vector3.ZERO)
+	var nodo: Node3D = null
+	var t1 := 0.0
+	while t1 < 30.0 and nodo == null:
+		await arbol.process_frame
+		t1 += arbol.root.get_process_delta_time()
+		nodo = g.call("vegetacion_celda", c)
+	# Los muros llegan un frame después que las plantas, de celda en celda.
+	for i in 30:
+		await arbol.process_frame
+	var techo_mi := 0
+	var cuerpos := 0
+	if nodo != null:
+		for h in nodo.get_children():
+			techo_mi += 1 if h is MeshInstance3D and h.name.begins_with("Techo") else 0
+			cuerpos += 1 if h is StaticBody3D else 0
+	m.comprobar(techo_mi == 0 and cuerpos > 0, "el gestor pone los muros y ningún techo", "%d techos, %d cuerpos" % [techo_mi, cuerpos])
+	g.set("foco", null)
+	foco.queue_free()
+
+
+## Metros hasta el agua (0,3 m bajo el nivel, como `Vegetacion`) desde `q`, en pasos de 2 m y con 32
+## direcciones (hasta 60 m; más, 1e9). Con 16 cada 4 m se saltaba canales estrechos.
+static func _al_mar(rel: Object, q: Vector2) -> float:
+	for r in range(0, 61, 2):
+		for k in (1 if r == 0 else 32):
+			var a := TAU * k / 32.0
+			if float(rel.call("altura_en", q + Vector2(cos(a), sin(a)) * r)) <= -0.3:
+				return float(r)
+	return 1e9
+
+
+## Lo más lejos del eje que llega la malla por debajo de 0,3 m: su pie (raíces, aletas).
+static func _pie_modelo(malla: Mesh) -> float:
+	var r := 0.0
+	if malla == null:
+		return r
+	for s2 in malla.get_surface_count():
+		for v in (malla.surface_get_arrays(s2)[Mesh.ARRAY_VERTEX] as PackedVector3Array):
+			if v.y < 0.3:
+				r = maxf(r, Vector2(v.x, v.z).length())
+	return r
+
+
+## Triángulos (posiciones y UV) de la malla con toda su v en [v0, v1).
+static func _tris_uv(malla: Mesh, v0: float, v1: float) -> Array:
+	var tris: Array = []
+	for s2 in malla.get_surface_count():
+		var arr := malla.surface_get_arrays(s2)
+		var v: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+		var uv: PackedVector2Array = arr[Mesh.ARRAY_TEX_UV]
+		var ix: PackedInt32Array = arr[Mesh.ARRAY_INDEX]
+		for t in range(0, ix.size(), 3):
+			var dentro := true
+			for j in 3:
+				if uv[ix[t + j]].y < v0 or uv[ix[t + j]].y >= v1:
+					dentro = false
+			if dentro:
+				tris.append([v[ix[t]], v[ix[t + 1]], v[ix[t + 2]], uv[ix[t]], uv[ix[t + 1]], uv[ix[t + 2]]])
+	return tris
+
+
+## Bocas de tubo abiertas en el aire: lazos de aristas con una sola cara (por posición, al mm) que no
+## tocan el suelo (todo su lazo sobre 0,1 m) y no son el ARRANQUE de un tubo. Cada tubo empieza con u = 0
+## en su primer aro, metido en la rama de la que sale; un lazo con u > 0 es el final de una rama sin
+## cerrar. Las ramitas (bocas de menos de 6,5 cm, la punta de una ramita de la ceiba mide 5) acaban
+## entre las hojas y se dejan abiertas. (Probé a mirar si el lazo queda dentro de otra pieza con rayos, pero con las bases de las
+## ramas abiertas los rayos las cruzan y el recuento sale al azar.)
+static func _bordes_abiertos(malla: Mesh, v0: float, v1: float) -> int:
+	var tris := _tris_uv(malla, v0, v1)
+	var clave := {}
+	var pos: Array[Vector3] = []
+	var aristas := {}     # Vector2i -> [caras, u máxima]
+	for tri in tris:
+		var t3: Array[int] = []
+		for j in 3:
+			var p: Vector3 = tri[j]
+			var k := Vector3i((p * 1000.0).round())
+			if not clave.has(k):
+				clave[k] = pos.size()
+				pos.append(p)
+			t3.append(clave[k])
+		for j in 3:
+			var a: int = t3[j]
+			var b: int = t3[(j + 1) % 3]
+			var e := Vector2i(mini(a, b), maxi(a, b))
+			var u := maxf((tri[3 + j] as Vector2).x, (tri[3 + (j + 1) % 3] as Vector2).x)
+			var dato: Array = aristas.get(e, [0, 0.0])
+			aristas[e] = [dato[0] + 1, maxf(dato[1], u)]
+	var lp := {}
+	var buscar := func(i: int) -> int:
+		while lp[i] != i:
+			lp[i] = lp[lp[i]]
+			i = lp[i]
+		return i
+	for e: Vector2i in aristas:
+		if aristas[e][0] != 1:
+			continue
+		for x in [e.x, e.y]:
+			if not lp.has(x):
+				lp[x] = x
+		var a: int = buscar.call(e.x)
+		var b: int = buscar.call(e.y)
+		if a != b:
+			lp[a] = b
+	var lazos := {}
+	for e: Vector2i in aristas:
+		if aristas[e][0] != 1:
+			continue
+		var r: int = buscar.call(e.x)
+		var l: Array = lazos.get(r, [INF, 0.0, AABB(pos[e.x], Vector3.ZERO)])
+		lazos[r] = [minf(l[0], minf(pos[e.x].y, pos[e.y].y)), maxf(l[1], aristas[e][1]),
+				(l[2] as AABB).expand(pos[e.x]).expand(pos[e.y])]
+	var bocas := 0
+	for r in lazos:
+		if lazos[r][0] > 0.1 and lazos[r][1] > 0.001 and (lazos[r][2] as AABB).get_longest_axis_size() > 0.065:
+			bocas += 1
+	return bocas
+
+
+## Cuánto se estira la corteza de las aletas de la ceiba frente a la del fuste: en cada cara, la
+## aplicación de la UV (escalada por los metros por unidad de u y de v del fuste, la mediana de sus
+## caras) a los metros de la cara; estiramiento = max(σ1, 1/σ2) de sus valores singulares. Devuelve el
+## percentil 95 en las caras de las aletas (a más de 1,3 m del eje y bajo 7 m).
+static func _estiramiento_corteza(malla: Mesh, v0: float, v1: float) -> float:
+	var tris := _tris_uv(malla, v0, v1)
+	var mu: Array[float] = []
+	var mv: Array[float] = []
+	for tri in tris:
+		var c: Vector3 = (tri[0] + tri[1] + tri[2]) / 3.0
+		if Vector2(c.x, c.z).length() < 1.15 and c.y > 1.0 and c.y < 9.0:
+			var j := _jacobiano(tri, 1.0, 1.0)
+			if j.size() == 2:
+				mu.append(j[0].length())
+				mv.append(j[1].length())
+	if mu.is_empty():
+		return INF
+	mu.sort()
+	mv.sort()
+	var ru := mu[mu.size() / 2]
+	var rv := mv[mv.size() / 2]
+	var est: Array[float] = []
+	for tri in tris:
+		var c: Vector3 = (tri[0] + tri[1] + tri[2]) / 3.0
+		if Vector2(c.x, c.z).length() < 1.3 or c.y > 7.0:
+			continue
+		var j := _jacobiano(tri, ru, rv)
+		if j.size() != 2:
+			continue
+		var ju: Vector3 = j[0]
+		var jv: Vector3 = j[1]
+		var a := ju.dot(ju)
+		var b := ju.dot(jv)
+		var d := jv.dot(jv)
+		var tr := a + d
+		var det := maxf(a * d - b * b, 0.0)
+		var disc := sqrt(maxf(tr * tr / 4.0 - det, 0.0))
+		var s1 := sqrt(tr / 2.0 + disc)
+		var s2 := sqrt(maxf(tr / 2.0 - disc, 1e-12))
+		est.append(maxf(s1, 1.0 / s2))
+	if est.is_empty():
+		return INF
+	est.sort()
+	return est[int(est.size() * 0.95)]
+
+
+## Columnas de la jacobiana (metros por unidad de u·ru y de v·rv) de una cara, o [] si la UV es degenerada.
+static func _jacobiano(tri: Array, ru: float, rv: float) -> Array:
+	var e1: Vector3 = tri[1] - tri[0]
+	var e2: Vector3 = tri[2] - tri[0]
+	var d1: Vector2 = (tri[4] - tri[3]) * Vector2(ru, rv)
+	var d2: Vector2 = (tri[5] - tri[3]) * Vector2(ru, rv)
+	var det := d1.x * d2.y - d1.y * d2.x
+	if absf(det) < 1e-9:
+		return []
+	# [e1 e2] = J [d1 d2]  →  J = [e1 e2] [d1 d2]⁻¹
+	var ju := (e1 * d2.y - e2 * d1.y) / det
+	var jv := (e2 * d1.x - e1 * d2.x) / det
+	return [ju, jv]
+
+
+## Correlación, alrededor de la junta de la columna más alta del cactus, entre el perfil de la piel
+## (atlas de 768: filas 0-256, la media de cada fila a lo largo) y el de lo bajo de la lana (filas
+## 666-768, la media de cada columna), cada uno leído por la UV de las caras de su lado en la junta.
+static func _alineacion_punta(malla: Mesh, atlas: Image) -> float:
+	var W := atlas.get_width()
+	var H := atlas.get_height()
+	var tris_piel: Array = []
+	var tris_lana: Array = []
+	var y_top := -INF
+	for s2 in malla.get_surface_count():
+		var arr := malla.surface_get_arrays(s2)
+		var v: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+		var uv: PackedVector2Array = arr[Mesh.ARRAY_TEX_UV]
+		var ix: PackedInt32Array = arr[Mesh.ARRAY_INDEX]
+		for t in range(0, ix.size(), 3):
+			var tri := [v[ix[t]], v[ix[t + 1]], v[ix[t + 2]], uv[ix[t]], uv[ix[t + 1]], uv[ix[t + 2]]]
+			var vmin := minf(uv[ix[t]].y, minf(uv[ix[t + 1]].y, uv[ix[t + 2]].y))
+			var vmax := maxf(uv[ix[t]].y, maxf(uv[ix[t + 1]].y, uv[ix[t + 2]].y))
+			if vmax < 256.5 / 768.0:
+				tris_piel.append(tri)
+				for j in 3:
+					y_top = maxf(y_top, (tri[j] as Vector3).y)
+			elif vmin > 511.5 / 768.0:
+				tris_lana.append(tri)
+	# El centro de la junta: los vértices de piel a esa altura.
+	var cc := Vector3.ZERO
+	var n := 0
+	for tri in tris_piel:
+		for j in 3:
+			if absf((tri[j] as Vector3).y - y_top) < 0.002:
+				cc += tri[j]
+				n += 1
+	cc /= maxi(n, 1)
+	var prof_piel := PackedFloat32Array()
+	prof_piel.resize(H)
+	for y in int(H / 3.0):
+		var s := 0.0
+		for x in range(0, W, 4):
+			s += atlas.get_pixel(x, y).get_luminance()
+		prof_piel[y] = s / (W / 4.0)
+	var prof_lana := PackedFloat32Array()
+	prof_lana.resize(W)
+	for x in W:
+		var s := 0.0
+		for y in range(666, H):
+			s += atlas.get_pixel(x, y).get_luminance()
+		prof_lana[x] = s / (H - 666)
+	# Muestras alrededor: en cada cara de la junta, a lo largo de su arista sobre la junta.
+	var a: Array = []
+	var b: Array = []
+	var N := 72
+	for i in N:
+		var ang := TAU * (i + 0.5) / N
+		var lados := [[tris_piel, prof_piel, true], [tris_lana, prof_lana, false]]
+		var vals: Array = []
+		for ld in lados:
+			var val = null
+			for tri in ld[0]:
+				var en: Array[int] = []
+				for j in 3:
+					var q: Vector3 = tri[j]
+					if absf(q.y - y_top) < 0.002 and Vector2(q.x - cc.x, q.z - cc.z).length() < 0.2:
+						en.append(j)
+				if en.size() != 2:
+					continue
+				var q0: Vector3 = tri[en[0]]
+				var q1: Vector3 = tri[en[1]]
+				var a0 := atan2(q0.z - cc.z, q0.x - cc.x)
+				var a1 := atan2(q1.z - cc.z, q1.x - cc.x)
+				var d := wrapf(a1 - a0, -PI, PI)
+				var f := wrapf(ang - a0, -PI, PI) / d if absf(d) > 1e-6 else -1.0
+				if f < 0.0 or f > 1.0:
+					continue
+				var uvf: Vector2 = (tri[3 + en[0]] as Vector2).lerp(tri[3 + en[1]], f)
+				if ld[2]:
+					val = ld[1][clampi(int(uvf.y * H), 0, H - 1)]
+				else:
+					val = ld[1][clampi(int(uvf.x * W), 0, W - 1)]
+				break
+			vals.append(val)
+		if vals[0] != null and vals[1] != null:
+			a.append(vals[0])
+			b.append(vals[1])
+	if a.size() < N / 2:
+		return -1.0
+	var ma := 0.0
+	var mb := 0.0
+	for i in a.size():
+		ma += a[i] / a.size()
+		mb += b[i] / b.size()
+	var sab := 0.0
+	var saa := 0.0
+	var sbb := 0.0
+	for i in a.size():
+		sab += (a[i] - ma) * (b[i] - mb)
+		saa += (a[i] - ma) * (a[i] - ma)
+		sbb += (b[i] - mb) * (b[i] - mb)
+	return sab / sqrt(maxf(saa * sbb, 1e-12))
+
+
+## Tiras de una fila del atlas (la v de la UV en [v0, v1)): los triángulos se juntan por vértices en la
+## misma posición (al milímetro). Cada tira: {"pts": [Vector3], "normales": [Vector3], "pie": Vector3,
+## "punta": Vector3} (en Array, que es referencia: un Packed dentro de un Dictionary se copia y lo añadido
+## se pierde). El pie y la punta son los vértices de u menor y mayor (las hojas van a lo largo de u); de
+## los del pie, el más alto: el nervio, con los bordes caídos a los lados.
+static func _tiras(malla: Mesh, v0: float, v1: float) -> Array:
+	var clave := {}
+	var padre: Array[int] = []
+	var tris: Array = []
+	for s2 in malla.get_surface_count():
+		var arr := malla.surface_get_arrays(s2)
+		var v: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+		var uv: PackedVector2Array = arr[Mesh.ARRAY_TEX_UV]
+		var ix: PackedInt32Array = arr[Mesh.ARRAY_INDEX]
+		for t in range(0, ix.size(), 3):
+			var dentro := true
+			for j in 3:
+				var y := uv[ix[t + j]].y
+				if y < v0 or y >= v1:
+					dentro = false
+			if not dentro:
+				continue
+			var ids: Array[int] = []
+			for j in 3:
+				var p := v[ix[t + j]]
+				var k := Vector3i(roundi(p.x * 1000.0), roundi(p.y * 1000.0), roundi(p.z * 1000.0))
+				if not clave.has(k):
+					clave[k] = padre.size()
+					padre.append(padre.size())
+				ids.append(clave[k])
+			tris.append([v[ix[t]], v[ix[t + 1]], v[ix[t + 2]], ids[0],
+					[uv[ix[t]].x, uv[ix[t + 1]].x, uv[ix[t + 2]].x]])
+			padre[_raiz(padre, ids[1])] = _raiz(padre, ids[0])
+			padre[_raiz(padre, ids[2])] = _raiz(padre, ids[0])
+	var grupos := {}
+	for tri in tris:
+		var r := _raiz(padre, tri[3])
+		if not grupos.has(r):
+			grupos[r] = {"pts": [], "normales": [], "u0": INF, "u1": -INF, "pie": Vector3.ZERO, "punta": Vector3.ZERO,
+					"pies": []}
+		var g: Dictionary = grupos[r]
+		g["pts"].append_array([tri[0], tri[1], tri[2]])
+		for j in 3:
+			var u: float = tri[4][j]
+			if u < g["u0"] - 1e-5:
+				g["pies"] = []
+			if u <= g["u0"] + 1e-5:
+				g["pies"].append(tri[j])
+			if u < g["u0"] - 1e-5 or (absf(u - g["u0"]) <= 1e-5 and (tri[j] as Vector3).y > (g["pie"] as Vector3).y):
+				g["u0"] = minf(u, g["u0"])
+				g["pie"] = tri[j]
+			if u > g["u1"]:
+				g["u1"] = u
+				g["punta"] = tri[j]
+		var n: Vector3 = (tri[1] - tri[0]).cross(tri[2] - tri[0])
+		if n.length() > 1e-8:
+			g["normales"].append(n.normalized())
+	return grupos.values()
+
+
+static func _raiz(padre: Array[int], i: int) -> int:
+	while padre[i] != i:
+		padre[i] = padre[padre[i]]
+		i = padre[i]
+	return i
+
+
+## Triángulos del tallo: con la UV en su fila (el tope, medio píxel más: la última cara del tubo acaba
+## justo en el borde de la fila) y que se mecen algo (alfa > 0: el raquis del racimo y el pie
+## llevan 0).
+static func _tris_tallo(malla: Mesh, v0: float, v1: float) -> Array:
+	var r: Array = []
+	for s2 in malla.get_surface_count():
+		var arr := malla.surface_get_arrays(s2)
+		var v: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+		var uv: PackedVector2Array = arr[Mesh.ARRAY_TEX_UV]
+		var col: PackedColorArray = arr[Mesh.ARRAY_COLOR]
+		var ix: PackedInt32Array = arr[Mesh.ARRAY_INDEX]
+		for t in range(0, ix.size(), 3):
+			var ok := true
+			var a := 0.0
+			for j in 3:
+				ok = ok and uv[ix[t + j]].y >= v0 and uv[ix[t + j]].y < v1
+				a = maxf(a, col[ix[t + j]].a)
+			if ok and a > 0.001:
+				r.append([v[ix[t]], v[ix[t + 1]], v[ix[t + 2]]])
+	return r
+
+
+## Distancia de un punto a un triángulo (Ericson, punto más cercano).
+static func _dist_tri(p: Vector3, a: Vector3, b: Vector3, c: Vector3) -> float:
+	var ab := b - a
+	var ac := c - a
+	var ap := p - a
+	var d1 := ab.dot(ap)
+	var d2 := ac.dot(ap)
+	if d1 <= 0.0 and d2 <= 0.0:
+		return p.distance_to(a)
+	var bp := p - b
+	var d3 := ab.dot(bp)
+	var d4 := ac.dot(bp)
+	if d3 >= 0.0 and d4 <= d3:
+		return p.distance_to(b)
+	var vc := d1 * d4 - d3 * d2
+	if vc <= 0.0 and d1 >= 0.0 and d3 <= 0.0:
+		return p.distance_to(a + ab * (d1 / (d1 - d3)))
+	var cp := p - c
+	var d5 := ab.dot(cp)
+	var d6 := ac.dot(cp)
+	if d6 >= 0.0 and d5 <= d6:
+		return p.distance_to(c)
+	var vb := d5 * d2 - d1 * d6
+	if vb <= 0.0 and d2 >= 0.0 and d6 <= 0.0:
+		return p.distance_to(a + ac * (d2 / (d2 - d6)))
+	var va := d3 * d6 - d5 * d4
+	if va <= 0.0 and d4 - d3 >= 0.0 and d5 - d6 >= 0.0:
+		return p.distance_to(b + (c - b) * ((d4 - d3) / ((d4 - d3) + (d5 - d6))))
+	var den := 1.0 / (va + vb + vc)
+	return p.distance_to(a + ab * (vb * den) + ac * (vc * den))
+
+
+## Hojas secas del plátano y la caña (el usuario, 5-11-2026: en tarjetas no partían del tronco y al
+## moverse se veían planas). Cada tira de su fila del atlas nace sobre el tallo (su punto más alto, a menos
+## de 6 cm de un triángulo del tallo), cuelga, y no es plana (dos de sus caras forman ángulo).
+static func _hojas_secas(m: MarcoPruebas, nombre: String, malla: Mesh, seca: Vector2, tallo: Vector2,
+		minimo: int) -> void:
+	var tiras := _tiras(malla, seca.x, seca.y)
+	if not m.mayor_que(float(tiras.size()), minimo - 0.5, "%s: tiene hojas secas sueltas" % nombre):
+		return
+	var tt := _tris_tallo(malla, tallo.x, tallo.y)
+	var peor_nace := 0.0
+	var donde := ""
+	var peor_cuelga := INF
+	var peor_plana := -1.0
+	for t in tiras:
+		var top := Vector3(0, -INF, 0)
+		var bajo := INF
+		for p in t["pts"]:
+			if p.y > top.y:
+				top = p
+			bajo = minf(bajo, p.y)
+		var d := INF
+		for tri in tt:
+			d = minf(d, _dist_tri(top, tri[0], tri[1], tri[2]))
+		if d > peor_nace:
+			donde = "%.2f, %.2f, %.2f" % [top.x, top.y, top.z]
+		peor_nace = maxf(peor_nace, d)
+		peor_cuelga = minf(peor_cuelga, top.y - bajo)
+		var cmin := 1.0
+		var ns: Array = t["normales"]
+		for i in ns.size():
+			for j in range(i + 1, ns.size()):
+				cmin = minf(cmin, absf((ns[i] as Vector3).dot(ns[j])))
+		peor_plana = maxf(peor_plana, cmin)
+	m.menor_que(peor_nace, 0.06, "%s: las hojas secas nacen del tallo (m, la más lejana)" % nombre, donde)
+	m.mayor_que(peor_cuelga, 0.3, "%s: y cuelgan (m de caída, la que menos)" % nombre)
+	m.menor_que(peor_plana, 0.8, "%s: y no son planas (coseno entre sus caras, la más plana)" % nombre)
+
+
+## Si la malla tiene hojas (alfa del color ≥ 0,6).
+static func _tiene_hojas(malla: Mesh) -> bool:
+	for s2 in malla.get_surface_count():
+		for c in (malla.surface_get_arrays(s2)[Mesh.ARRAY_COLOR] as PackedColorArray):
+			if c.a >= 0.6:
+				return true
+	return false
+
+
+## Un parámetro del material, o −1 si no lo tiene.
+static func _param(mat: ShaderMaterial, nombre: String) -> float:
+	var x = mat.get_shader_parameter(nombre)
+	return float(x) if x != null else -1.0
+
+
+## El centro de la tarjeta desde uno de sus vértices: lo mismo que hace `vegetacion.gdshader`.
+static func _centro_tarjeta(p: Vector3, normal: Vector3, d: Vector2) -> Vector3:
+	var l := Vector3.UP.cross(normal)
+	l = l.normalized() if l.length() > 0.01 else Vector3.RIGHT
+	var u := normal.cross(l)
+	return p - l * d.x - u * d.y
+
+
+static func _ceiba(m: MarcoPruebas, arbol: SceneTree) -> void:
+	var g := arbol.get_first_node_in_group("tierra")
+	var veg: Vegetacion = g.get("vegetacion") if g != null else null
+	if not m.comprobar(veg != null, "hay vegetación en el mundo"):
+		return
+	var consts: Dictionary = veg.get_script().get_script_constant_map()
+	if not m.comprobar(consts.has("CEIBA") and int(consts["ESPECIES"]) > int(consts["CEIBA"]),
+			"la ceiba es una especie más"):
+		return
+	var e: int = consts["CEIBA"]
+	for hojas in [false, true]:
+		var nombre := "ceiba" + (" (hojas sueltas)" if hojas else "")
+		var malla := veg.malla_hojas(e) if hojas else veg.malla(e)
+		if not m.comprobar(malla != null and malla.resource_path.contains("ceiba_hojas" if hojas else "ceiba.glb"),
+				"%s: es su modelo, no el marcador" % nombre, malla.resource_path if malla != null else ""):
+			continue
+		var tris := 0
+		var lo := Vector3(INF, INF, INF)
+		var hi := -lo
+		var meneo_pie := 0.0
+		var meneo_max := 0.0
+		for s in malla.get_surface_count():
+			var arr := malla.surface_get_arrays(s)
+			var v: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+			var ix = arr[Mesh.ARRAY_INDEX]
+			var col = arr[Mesh.ARRAY_COLOR]
+			tris += (ix.size() if ix != null else v.size()) / 3
+			for k in v.size():
+				lo = lo.min(v[k])
+				hi = hi.max(v[k])
+				var a: float = (col as PackedColorArray)[k].a if col != null else 0.0
+				if v[k].y < 0.3:
+					meneo_pie = maxf(meneo_pie, a)
+				meneo_max = maxf(meneo_max, a)
+		var alto: float = consts["ALTO"][e]
+		var ancho: float = consts["ANCHO"][e]
+		# 13 000 en el de hojas sueltas, tres veces la caoba: con su número de ramas la copa salía rala para
+		# sus 16 m de radio. Es un árbol suelto (unas 4 de cada 1000 plantas de selva espesa): con ella el
+		# bosque a pie siguió en 5,1 ms de GPU (presupuesto_mundo -- tierra, 4-11-2026).
+		# 13 500 desde el 14-11-2026: las puntas cerradas de las ramas (sin cortes) suman ~650.
+		m.menor_que(float(tris), 13500.0 if hojas else 1200.0, "%s: es ligera (triángulos)" % nombre)
+		m.casi(hi.y - lo.y, alto, alto * 0.15, "%s: mide de alto lo que su impostor (m)" % nombre)
+		m.casi(maxf(hi.x - lo.x, hi.z - lo.z), ancho, ancho * 0.25, "%s: y de ancho (m)" % nombre)
+		m.casi(lo.y, 0.0, 0.1, "%s: con el pie en el origen (m)" % nombre)
+		m.menor_que(meneo_pie, 0.05, "%s: el pie no se mece" % nombre)
+		# Las aletas del pie tienen CUERPO a lo largo de todo su recorrido, no solo junto al tronco (el
+		# usuario, 4-11-2026: primero eran un plano y luego, de dos caras, seguían viéndose finas). Cada
+		# vértice del pie de una aleta tiene, a su mismo radio, el pie de la otra cara: su separación es el
+		# grosor de la aleta en el suelo. Mediana entre 1,6 y 4 m del eje.
+		var pies := PackedVector3Array()
+		for s2 in malla.get_surface_count():
+			for p in (malla.surface_get_arrays(s2)[Mesh.ARRAY_VERTEX] as PackedVector3Array):
+				var r := Vector2(p.x, p.z).length()
+				if p.y < 0.05 and r > 1.6 and r < 4.0 and not pies.has(p):
+					pies.append(p)
+		var gruesos: Array[float] = []
+		for p in pies:
+			var rp := Vector2(p.x, p.z).length()
+			var d := INF
+			for q in pies:
+				if q != p and absf(Vector2(q.x, q.z).length() - rp) < 0.15:
+					d = minf(d, p.distance_to(q))
+			if d < 3.0:
+				gruesos.append(d)
+		gruesos.sort()
+		m.comprobar(gruesos.size() >= 18, "%s: hay pies de aleta" % nombre, str(gruesos.size()))
+		if not gruesos.is_empty():
+			m.mayor_que(gruesos[gruesos.size() / 2], 0.9, "%s: las aletas son gruesas (m en el suelo)" % nombre)
+		m.mayor_que(meneo_max, 0.6, "%s: y las hojas sí" % nombre)
+		# Sin cortes (el usuario, 14-11-2026: "ramas que no salen por completo de otra y se ven los cortes"):
+		# ninguna rama acaba en una boca de tubo abierta; solo quedan abiertos los arranques, metidos en su
+		# rama madre, y lo que toca el suelo.
+		m.menor_que(float(_bordes_abiertos(malla, 511.5 / 1280.0, 1024.5 / 1280.0)), 0.5,
+				"%s: ninguna rama acaba en boca abierta (bocas)" % nombre)
+		# Y la corteza de las aletas, a la misma escala que la del fuste (el usuario: "la textura se estira en
+		# las raíces"): en cada cara de la madera, los metros por unidad de UV, en las dos direcciones,
+		# no pasan de 1,6 veces los del fuste.
+		var est := _estiramiento_corteza(malla, 511.5 / 1280.0, 1024.5 / 1280.0)
+		m.menor_que(est, 1.6, "%s: la corteza de las aletas no se estira (veces la del fuste)" % nombre)
+	var imp: Texture2D = veg.impostores[e] if veg.impostores.size() > e else null
+	m.comprobar(imp != null and imp.resource_path.contains("impostor_ceiba"), "ceiba: tiene su imagen de lejos")
+	# Dónde sale (el usuario, 14-11-2026): en la SABANA, lo llano y abierto, pocas; ni en la selva espesa
+	# ni en ladera; y lo que ya había (selva, palma real, almácigo) no se mueve.
+	var espesa := 0
+	var abierta := 0
+	var ladera := 0
+	var movidas := 0
+	for i in 10000:
+		var t := (i + 0.5) / 10000.0
+		var en_abierto := veg.especie_en(10.0, 0.01, 0.1, t)
+		abierta += 1 if en_abierto == e else 0
+		espesa += 1 if veg.especie_en(10.0, 0.01, 0.9, t) == e else 0
+		ladera += 1 if veg.especie_en(10.0, 0.12, 0.1, t) == e else 0
+		var p := veg.prob_selva_min
+		var q := p + veg.prob_palma_real
+		var c := q + veg.prob_almacigo
+		movidas += 1 if (t < p and en_abierto != Vegetacion.SELVA) or (t >= p and t < q and en_abierto != Vegetacion.PALMA_REAL) \
+			or (t >= q and t < c and en_abierto != Vegetacion.ALMACIGO) else 0
+	m.mayor_que(float(abierta), 30.0, "ceiba: sale en la sabana, llano y abierto (de 10000 candidatos)")
+	m.menor_que(float(abierta), 300.0, "ceiba: y pocas, árboles sueltos")
+	m.casi(float(espesa), 0.0, 0.5, "ceiba: nunca en la selva espesa")
+	m.casi(float(ladera), 0.0, 0.5, "ceiba: ni en ladera")
+	m.casi(float(movidas), 0.0, 0.5, "ceiba: sin quitarle sitio a la selva, la palma real ni el almácigo")
+
+
+## Caña de azúcar (el usuario la eligió el 5-11-2026): una mata de cañas rectas con nudos, morado y
+## amarillo, con hojas largas y estrechas arriba y secas abajo. Cultivo en masa: los cañaverales, en un
+## anillo por FUERA de los platanales de cada poblado, en llano y fuera de la playa; más tupido que ellos.
+static func _cana(m: MarcoPruebas, arbol: SceneTree) -> void:
+	var g := arbol.get_first_node_in_group("tierra")
+	var veg: Vegetacion = g.get("vegetacion") if g != null else null
+	if not m.comprobar(veg != null, "hay vegetación en el mundo"):
+		return
+	var consts: Dictionary = veg.get_script().get_script_constant_map()
+	if not m.comprobar(consts.has("CANA") and int(consts["ESPECIES"]) > int(consts["CANA"]),
+			"la caña es una especie más"):
+		return
+	var e: int = consts["CANA"]
+	var malla := veg.malla(e)
+	if m.comprobar(malla != null and malla.resource_path.contains("cana.glb"), "caña: es su modelo, no el marcador",
+			malla.resource_path if malla != null else ""):
+		var tris := 0
+		var lo := Vector3(INF, INF, INF)
+		var hi := -lo
+		var meneo_pie := 0.0
+		var meneo_max := 0.0
+		for s2 in malla.get_surface_count():
+			var arr := malla.surface_get_arrays(s2)
+			var v: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+			var ix = arr[Mesh.ARRAY_INDEX]
+			var col = arr[Mesh.ARRAY_COLOR]
+			tris += (ix.size() if ix != null else v.size()) / 3
+			for k in v.size():
+				lo = lo.min(v[k])
+				hi = hi.max(v[k])
+				var a: float = (col as PackedColorArray)[k].a if col != null else 0.0
+				if v[k].y < 0.3:
+					meneo_pie = maxf(meneo_pie, a)
+				meneo_max = maxf(meneo_max, a)
+		var alto: float = consts["ALTO"][e]
+		var ancho: float = consts["ANCHO"][e]
+		# Va en masa (cañaverales): ligera.
+		m.menor_que(float(tris), 700.0, "caña: es ligera (triángulos)")
+		m.casi(hi.y - lo.y, alto, alto * 0.15, "caña: mide de alto lo que su impostor (m)")
+		m.casi(maxf(hi.x - lo.x, hi.z - lo.z), ancho, ancho * 0.25, "caña: y de ancho (m)")
+		m.casi(lo.y, 0.0, 0.1, "caña: con el pie en el origen (m)")
+		m.menor_que(meneo_pie, 0.05, "caña: el pie no se mece")
+		m.mayor_que(meneo_max, 0.8, "caña: y las puntas de las hojas sí")
+		# Atlas de la caña (512 de alto): tallo de 128 a 384, hojas secas de 384 a 512.
+		_hojas_secas(m, "caña", malla, Vector2(384.0 / 512.0, 1.01), Vector2(128.0 / 512.0, 384.5 / 512.0), 6)
+	var imp: Texture2D = veg.impostores[e] if veg.impostores.size() > e else null
+	m.comprobar(imp != null and imp.resource_path.contains("impostor_cana"), "caña: tiene su imagen de lejos")
+	var v2 := Vegetacion.new()
+	var cuadro := PackedVector2Array([Vector2(-70, -70), Vector2(70, -70), Vector2(70, 70), Vector2(-70, 70)])
+	v2.poner_claros([cuadro] as Array[PackedVector2Array], PackedVector4Array([Vector4(0, 0, 100, 0)]))
+	var fuera := Vector2(100.0 + v2.anillo_platanos + 40.0, 0)
+	var canaveral := 0
+	var en_platanal := 0
+	var lejos := 0
+	var playa := 0
+	for i in 2000:
+		var t := (i + 0.5) / 2000.0
+		canaveral += 1 if v2.especie_cultivo(fuera, 10.0, 0.02, t) == e else 0
+		en_platanal += 1 if v2.especie_cultivo(Vector2(125, 0), 10.0, 0.02, t) == e else 0
+		lejos += 1 if v2.especie_cultivo(Vector2(800, 0), 10.0, 0.02, t) == e else 0
+		playa += 1 if v2.especie_cultivo(fuera, v2.cota_orilla * 0.5, 0.02, t) == e else 0
+	m.mayor_que(float(canaveral), 1000.0, "caña: tupida en su anillo, por fuera de los platanales (de 2000)")
+	m.casi(float(en_platanal), 0.0, 0.5, "caña: no entre los plátanos")
+	m.casi(float(lejos), 0.0, 0.5, "caña: no lejos de los poblados")
+	m.casi(float(playa), 0.0, 0.5, "caña: ni en la playa")
+
+
+## Plátano (el usuario lo eligió el 5-11-2026): una mata de tres troncos verdes con hojas enormes en
+## arco, hojas secas colgando y un racimo con su bellota morada. Es un cultivo: sale en un ANILLO alrededor
+## de cada poblado (sus platanales), en lo llano, no en la playa ni lejos de los pueblos. Las hojas nacen
+## del tronco, como las frondas de las palmas: no se giran hacia la cámara.
+static func _platano(m: MarcoPruebas, arbol: SceneTree) -> void:
+	var g := arbol.get_first_node_in_group("tierra")
+	var veg: Vegetacion = g.get("vegetacion") if g != null else null
+	if not m.comprobar(veg != null, "hay vegetación en el mundo"):
+		return
+	var consts: Dictionary = veg.get_script().get_script_constant_map()
+	if not m.comprobar(consts.has("PLATANO") and int(consts["ESPECIES"]) > int(consts["PLATANO"]),
+			"el plátano es una especie más"):
+		return
+	var e: int = consts["PLATANO"]
+	var malla := veg.malla(e)
+	if m.comprobar(malla != null and malla.resource_path.contains("platano.glb"), "plátano: es su modelo, no el marcador",
+			malla.resource_path if malla != null else ""):
+		var tris := 0
+		var lo := Vector3(INF, INF, INF)
+		var hi := -lo
+		var meneo_pie := 0.0
+		var meneo_max := 0.0
+		for s2 in malla.get_surface_count():
+			var arr := malla.surface_get_arrays(s2)
+			var v: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+			var ix = arr[Mesh.ARRAY_INDEX]
+			var col = arr[Mesh.ARRAY_COLOR]
+			tris += (ix.size() if ix != null else v.size()) / 3
+			for k in v.size():
+				lo = lo.min(v[k])
+				hi = hi.max(v[k])
+				var a: float = (col as PackedColorArray)[k].a if col != null else 0.0
+				if v[k].y < 0.3:
+					meneo_pie = maxf(meneo_pie, a)
+				meneo_max = maxf(meneo_max, a)
+		var alto: float = consts["ALTO"][e]
+		var ancho: float = consts["ANCHO"][e]
+		m.menor_que(float(tris), 800.0, "plátano: es ligero (triángulos)")
+		m.casi(hi.y - lo.y, alto, alto * 0.15, "plátano: mide de alto lo que su impostor (m)")
+		m.casi(maxf(hi.x - lo.x, hi.z - lo.z), ancho, ancho * 0.25, "plátano: y de ancho (m)")
+		m.casi(lo.y, 0.0, 0.1, "plátano: con el pie en el origen (m)")
+		m.menor_que(meneo_pie, 0.05, "plátano: el pie no se mece")
+		m.mayor_que(meneo_max, 0.8, "plátano: y las puntas de las hojas sí")
+		# Cada tronco es un cono recortado: grueso abajo y fino donde nacen las hojas, que es lo más joven
+		# (el usuario, 5-11-2026; en su imagen también). El radio de un aro sale de la distancia de cada
+		# vértice a su vecino más cercano del mismo aro (la cuerda de 7 lados, 0,868 × radio): así no hace
+		# falta separar los troncos, que están juntos. Aros del pie (y ≈ 0) frente a los de la cima (vértices
+		# del tubo, alfa entre 0 y 0,13, sin otro del tubo por encima a menos de 25 cm).
+		var pies := PackedVector3Array()
+		var tubo := PackedVector3Array()
+		for s2 in malla.get_surface_count():
+			var arr2 := malla.surface_get_arrays(s2)
+			var v2: PackedVector3Array = arr2[Mesh.ARRAY_VERTEX]
+			var c2: PackedColorArray = arr2[Mesh.ARRAY_COLOR]
+			var uv2: PackedVector2Array = arr2[Mesh.ARRAY_TEX_UV]
+			for k in v2.size():
+				var del_tallo := uv2[k].y >= 384.0 / 1152.0 and uv2[k].y < 640.5 / 1152.0
+				if not del_tallo:
+					continue
+				if v2[k].y < 0.02 and not pies.has(v2[k]):
+					pies.append(v2[k])
+				elif c2[k].a > 0.001 and c2[k].a < 0.13 and not tubo.has(v2[k]):
+					tubo.append(v2[k])
+		var cimas := PackedVector3Array()
+		for q in tubo:
+			var es_cima := true
+			for o in tubo:
+				if o.y > q.y + 0.05 and Vector2(o.x - q.x, o.z - q.z).length() < 0.25:
+					es_cima = false
+					break
+			if es_cima:
+				cimas.append(q)
+		var r_pie := _radio_aros(pies)
+		var r_cima := _radio_aros(cimas)
+		m.mayor_que(r_pie / maxf(r_cima, 1e-4), 2.0, "plátano: troncos en cono recortado (radio del pie / de la cima)",
+				"pie %.3f m, cima %.3f m" % [r_pie, r_cima])
+		# Atlas (1152 de alto): tallo de 384 a 640, hojas secas de 640 a 896 y racimo de 896 a 1152.
+		_hojas_secas(m, "plátano", malla, Vector2(640.0 / 1152.0, 896.0 / 1152.0), Vector2(384.0 / 1152.0, 640.5 / 1152.0), 6)
+		# El racimo tiene volumen (el usuario, 5-11-2026: en dos tarjetas cruzadas se notaba al alejarse): sus
+		# caras miran a muchos rumbos. Se cuentan los rumbos (de 30°) de las caras no horizontales; dos
+		# tarjetas dan 2.
+		var rumbos := {}
+		for t in _tiras(malla, 896.0 / 1152.0, 1.01):
+			for n in t["normales"]:
+				if absf(n.y) < 0.7:
+					rumbos[int(floor((atan2(n.z, n.x) + PI) / (PI / 6.0))) % 12] = true
+		m.mayor_que(float(rumbos.size()), 4.5, "plátano: el racimo tiene volumen (rumbos de sus caras, de 12)")
+	var imp: Texture2D = veg.impostores[e] if veg.impostores.size() > e else null
+	m.comprobar(imp != null and imp.resource_path.contains("impostor_platano"), "plátano: tiene su imagen de lejos")
+	# El tronco son vainas de hoja solapadas, de verdes distintos (el usuario, 5-11-2026: "no es un color
+	# entero"): en la fila del tronco del atlas (y de 384 a 640 de 1152) el TONO cambia, no solo la luz.
+	# La corteza recoloreada de antes tenía un solo tono (luminancia × un color): verde/(r+g+b) constante.
+	var tex: Texture2D = veg.texturas[e] if veg.texturas.size() > e else null
+	if m.comprobar(tex != null, "plátano: tiene su atlas"):
+		var img := tex.get_image()
+		if img.is_compressed():
+			img.decompress()
+		var vals: Array[float] = []
+		for y in range(int(img.get_height() * 400.0 / 1152.0), int(img.get_height() * 630.0 / 1152.0), 4):
+			for x in range(int(img.get_width() * 0.4), img.get_width(), 8):
+				var c := img.get_pixel(x, y)
+				vals.append(c.g / maxf(c.r + c.g + c.b, 1e-3))
+		var media := 0.0
+		for x in vals:
+			media += x / vals.size()
+		var dev := 0.0
+		for x in vals:
+			dev += (x - media) * (x - media) / vals.size()
+		m.mayor_que(sqrt(dev), 0.015, "plátano: el tronco tiene capas de verdes distintos (desviación del tono)")
+	# Dónde: un poblado de prueba de 100 m de radio en el origen, en un Vegetacion aparte (el del mundo no
+	# se toca). En su anillo y en llano, platanal; lejos, en la playa o en ladera empinada, no.
+	var v2 := Vegetacion.new()
+	var cuadro := PackedVector2Array([Vector2(-70, -70), Vector2(70, -70), Vector2(70, 70), Vector2(-70, 70)])
+	v2.poner_claros([cuadro] as Array[PackedVector2Array], PackedVector4Array([Vector4(0, 0, 100, 0)]))
+	var anillo := 0
+	var lejos := 0
+	var playa := 0
+	var ladera := 0
+	for i in 2000:
+		var t := (i + 0.5) / 2000.0
+		anillo += 1 if v2.especie_cultivo(Vector2(125, 0), 10.0, 0.02, t) == e else 0
+		lejos += 1 if v2.especie_cultivo(Vector2(400, 0), 10.0, 0.02, t) == e else 0
+		playa += 1 if v2.especie_cultivo(Vector2(125, 0), v2.cota_orilla * 0.5, 0.02, t) == e else 0
+		ladera += 1 if v2.especie_cultivo(Vector2(125, 0), 10.0, v2.pendiente_matorral + 0.05, t) == e else 0
+	m.mayor_que(float(anillo), 200.0, "plátano: sale alrededor de los poblados (de 2000)")
+	m.casi(float(lejos), 0.0, 0.5, "plátano: no lejos de ellos")
+	m.casi(float(playa), 0.0, 0.5, "plátano: ni en la playa")
+	m.casi(float(ladera), 0.0, 0.5, "plátano: ni en ladera empinada")
+
+
+## Maguey (*Agave missionum*, el usuario lo eligió el 5-11-2026): una roseta de unas treinta hojas
+## gruesas, rígidas y gris verdosas, más ancha que alta. Rígido y sin modelo de hojas sueltas: sus hojas son
+## la planta entera. Sale en las laderas empinadas, con la parte de la tirada que no usan ni el matorral
+## ni el cactus.
+static func _maguey(m: MarcoPruebas, arbol: SceneTree) -> void:
+	var g := arbol.get_first_node_in_group("tierra")
+	var veg: Vegetacion = g.get("vegetacion") if g != null else null
+	if not m.comprobar(veg != null, "hay vegetación en el mundo"):
+		return
+	var consts: Dictionary = veg.get_script().get_script_constant_map()
+	if not m.comprobar(consts.has("MAGUEY") and int(consts["ESPECIES"]) > int(consts["MAGUEY"]),
+			"el maguey es una especie más"):
+		return
+	var e: int = consts["MAGUEY"]
+	var malla := veg.malla(e)
+	if m.comprobar(malla != null and malla.resource_path.contains("maguey.glb"), "maguey: es su modelo, no el marcador",
+			malla.resource_path if malla != null else ""):
+		var tris := 0
+		var lo := Vector3(INF, INF, INF)
+		var hi := -lo
+		var meneo_max := 0.0
+		for s2 in malla.get_surface_count():
+			var arr := malla.surface_get_arrays(s2)
+			var v: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+			var ix = arr[Mesh.ARRAY_INDEX]
+			var col = arr[Mesh.ARRAY_COLOR]
+			tris += (ix.size() if ix != null else v.size()) / 3
+			for k in v.size():
+				lo = lo.min(v[k])
+				hi = hi.max(v[k])
+				meneo_max = maxf(meneo_max, (col as PackedColorArray)[k].a if col != null else 0.0)
+		var alto: float = consts["ALTO"][e]
+		var ancho: float = consts["ANCHO"][e]
+		m.menor_que(float(tris), 800.0, "maguey: es ligero (triángulos)")
+		m.casi(hi.y - lo.y, alto, alto * 0.15, "maguey: mide de alto lo que su impostor (m)")
+		m.casi(maxf(hi.x - lo.x, hi.z - lo.z), ancho, ancho * 0.2, "maguey: y de ancho (m)")
+		m.casi(lo.y, 0.0, 0.1, "maguey: con el pie en el origen (m)")
+		m.menor_que(meneo_max, 0.1, "maguey: es rígido, no se mece")
+	m.comprobar(veg.malla_hojas(e) == null, "maguey: sin modelo de hojas sueltas")
+	var imp: Texture2D = veg.impostores[e] if veg.impostores.size() > e else null
+	m.comprobar(imp != null and imp.resource_path.contains("impostor_maguey"), "maguey: tiene su imagen de lejos")
+	var empinada := veg.pendiente_matorral + 0.05
+	var en_ladera := 0
+	var en_selva := 0
+	var movidas := 0
+	for i in 10000:
+		var t := (i + 0.5) / 10000.0
+		var x := veg.especie_en(10.0, empinada, 0.5, t)
+		en_ladera += 1 if x == e else 0
+		en_selva += 1 if veg.especie_en(10.0, 0.05, 0.5, t) == e else 0
+		# La parte de la tirada del matorral queda vacía: la uva de playa ya no sube a las laderas.
+		var antes := -1 if t < veg.prob_matorral else (Vegetacion.CACTUS if t < veg.prob_matorral + veg.prob_cactus else -2)
+		movidas += 1 if antes >= -1 and x != antes else 0
+	m.mayor_que(float(en_ladera), 300.0, "maguey: sale en las laderas empinadas (de 10000 candidatos)")
+	m.menor_que(float(en_selva), 0.5, "maguey: no en la selva")
+	m.casi(float(movidas), 0.0, 0.5, "maguey: sin quitarle sitio al cactus, y sin uva de playa en la ladera")
+
+
+## Cactus de columna (*Pilosocereus royenii*, el usuario lo eligió el 5-11-2026): un tronco leñoso corto
+## del que salen columnas verdes azuladas, rectas y de alturas distintas, con lana blanca en la punta. Es
+## RÍGIDO (no se mece) y no tiene hojas: no lleva modelo de hojas sueltas. Sale en las laderas secas y
+## empinadas, donde ya solo había matorral, con la parte de la tirada que no usa: el matorral no se mueve.
+static func _cactus(m: MarcoPruebas, arbol: SceneTree) -> void:
+	var g := arbol.get_first_node_in_group("tierra")
+	var veg: Vegetacion = g.get("vegetacion") if g != null else null
+	if not m.comprobar(veg != null, "hay vegetación en el mundo"):
+		return
+	var consts: Dictionary = veg.get_script().get_script_constant_map()
+	if not m.comprobar(consts.has("CACTUS") and int(consts["ESPECIES"]) > int(consts["CACTUS"]),
+			"el cactus es una especie más"):
+		return
+	var e: int = consts["CACTUS"]
+	var malla := veg.malla(e)
+	if m.comprobar(malla != null and malla.resource_path.contains("cactus.glb"), "cactus: es su modelo, no el marcador",
+			malla.resource_path if malla != null else ""):
+		var tris := 0
+		var lo := Vector3(INF, INF, INF)
+		var hi := -lo
+		var meneo_max := 0.0
+		for s2 in malla.get_surface_count():
+			var arr := malla.surface_get_arrays(s2)
+			var v: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+			var ix = arr[Mesh.ARRAY_INDEX]
+			var col = arr[Mesh.ARRAY_COLOR]
+			tris += (ix.size() if ix != null else v.size()) / 3
+			for k in v.size():
+				lo = lo.min(v[k])
+				hi = hi.max(v[k])
+				meneo_max = maxf(meneo_max, (col as PackedColorArray)[k].a if col != null else 0.0)
+		var alto: float = consts["ALTO"][e]
+		var ancho: float = consts["ANCHO"][e]
+		m.menor_que(float(tris), 1200.0, "cactus: es ligero (triángulos)")
+		m.casi(hi.y - lo.y, alto, alto * 0.1, "cactus: mide de alto lo que su impostor (m)")
+		m.casi(maxf(hi.x - lo.x, hi.z - lo.z), ancho, ancho * 0.25, "cactus: y de ancho (m)")
+		m.casi(lo.y, 0.0, 0.1, "cactus: con el pie en el origen (m)")
+		m.menor_que(meneo_max, 0.1, "cactus: es rígido, no se mece")
+		# La punta de cada columna, una cúpula de LANA blanca con espinas, recortada de su imagen de Meshy
+		# (el usuario, 5-11-2026: Meshy_AI_pilosocereus_column_detail, sin la flor): baja por la columna
+		# más de 15 cm, no es solo un mechón en la cima. Atlas de 768: la lana, de 512 a 768.
+		var lanas := _tiras(malla, 512.0 / 768.0, 1.01)
+		var corta := INF
+		for t in lanas:
+			var y0 := INF
+			var y1 := -INF
+			for q in t["pts"]:
+				y0 = minf(y0, (q as Vector3).y)
+				y1 = maxf(y1, (q as Vector3).y)
+			corta = minf(corta, y1 - y0)
+		m.casi(float(lanas.size()), 11.0, 0.5, "cactus: cada columna acaba en su cúpula de lana")
+		m.mayor_que(corta, 0.15, "cactus: y la lana baja por la columna (m, la más corta)")
+		# Y la punta sigue las costillas de su columna (el usuario, 14-11-2026: "las puntas no tienen la
+		# misma alineación que los troncos"): alrededor de la junta, el perfil de la piel (sus costillas y
+		# filas de espinas, la media de la fila del atlas a lo largo) y el de lo bajo de la lana, cada uno
+		# leído por la UV de su lado, van a la par.
+		var tex := load("res://assets/textures/vegetacion/cactus.png") as Texture2D
+		var atlas := tex.get_image() if tex != null else null
+		if atlas != null and atlas.is_compressed():
+			atlas.decompress()
+		if m.comprobar(atlas != null, "cactus: su atlas se puede leer"):
+			m.mayor_que(_alineacion_punta(malla, atlas), 0.6,
+					"cactus: la punta sigue las costillas de la columna (correlación alrededor de la junta)")
+	m.comprobar(veg.malla_hojas(e) == null, "cactus: sin modelo de hojas sueltas")
+	var imp: Texture2D = veg.impostores[e] if veg.impostores.size() > e else null
+	m.comprobar(imp != null and imp.resource_path.contains("impostor_cactus"), "cactus: tiene su imagen de lejos")
+	var empinada := veg.pendiente_matorral + 0.05
+	var en_ladera := 0
+	var en_selva := 0
+	var movidas := 0
+	for i in 10000:
+		var t := (i + 0.5) / 10000.0
+		var x := veg.especie_en(10.0, empinada, 0.5, t)
+		en_ladera += 1 if x == e else 0
+		en_selva += 1 if veg.especie_en(10.0, 0.05, 0.5, t) == e else 0
+		movidas += 1 if t < veg.prob_matorral and x != -1 else 0
+	m.mayor_que(float(en_ladera), 300.0, "cactus: sale en las laderas empinadas (de 10000 candidatos)")
+	m.menor_que(float(en_selva), 0.5, "cactus: no en la selva")
+	m.casi(float(movidas), 0.0, 0.5, "cactus: en la ladera, donde estaba, y sin uva de playa en ella")
+
+
+## Almácigo (*Bursera simaruba*, el usuario lo eligió el 4-11-2026): tronco corto y grueso que se abre en
+## ramas retorcidas, corteza rojo cobre con escamas que dejan ver el verde, copa abierta. Sale en las
+## laderas secas, donde la selva es rala, mezclado con la caoba, con la parte de la tirada que no usa
+## nadie: ninguna planta de las que había cambia de sitio.
+static func _almacigo(m: MarcoPruebas, arbol: SceneTree) -> void:
+	var g := arbol.get_first_node_in_group("tierra")
+	var veg: Vegetacion = g.get("vegetacion") if g != null else null
+	if not m.comprobar(veg != null, "hay vegetación en el mundo"):
+		return
+	var consts: Dictionary = veg.get_script().get_script_constant_map()
+	if not m.comprobar(consts.has("ALMACIGO") and int(consts["ESPECIES"]) > int(consts["ALMACIGO"]),
+			"el almácigo es una especie más"):
+		return
+	var e: int = consts["ALMACIGO"]
+	for hojas in [false, true]:
+		var nombre := "almácigo" + (" (hojas sueltas)" if hojas else "")
+		var malla := veg.malla_hojas(e) if hojas else veg.malla(e)
+		if not m.comprobar(malla != null and malla.resource_path.contains("almacigo_hojas" if hojas else "almacigo.glb"),
+				"%s: es su modelo, no el marcador" % nombre, malla.resource_path if malla != null else ""):
+			continue
+		var tris := 0
+		var lo := Vector3(INF, INF, INF)
+		var hi := -lo
+		var meneo_pie := 0.0
+		var meneo_max := 0.0
+		for s2 in malla.get_surface_count():
+			var arr := malla.surface_get_arrays(s2)
+			var v: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+			var ix = arr[Mesh.ARRAY_INDEX]
+			var col = arr[Mesh.ARRAY_COLOR]
+			tris += (ix.size() if ix != null else v.size()) / 3
+			for k in v.size():
+				lo = lo.min(v[k])
+				hi = hi.max(v[k])
+				var a: float = (col as PackedColorArray)[k].a if col != null else 0.0
+				if v[k].y < 0.3:
+					meneo_pie = maxf(meneo_pie, a)
+				meneo_max = maxf(meneo_max, a)
+		var alto: float = consts["ALTO"][e]
+		var ancho: float = consts["ANCHO"][e]
+		m.menor_que(float(tris), 6000.0 if hojas else 1200.0, "%s: es ligera (triángulos)" % nombre)
+		m.casi(hi.y - lo.y, alto, alto * 0.15, "%s: mide de alto lo que su impostor (m)" % nombre)
+		m.casi(maxf(hi.x - lo.x, hi.z - lo.z), ancho, ancho * 0.25, "%s: y de ancho (m)" % nombre)
+		m.casi(lo.y, 0.0, 0.1, "%s: con el pie en el origen (m)" % nombre)
+		m.menor_que(meneo_pie, 0.05, "%s: el pie no se mece" % nombre)
+		m.mayor_que(meneo_max, 0.6, "%s: y las hojas sí" % nombre)
+	var imp: Texture2D = veg.impostores[e] if veg.impostores.size() > e else null
+	m.comprobar(imp != null and imp.resource_path.contains("impostor_almacigo"), "almácigo: tiene su imagen de lejos")
+	# Su corteza es ROJA (rojo cobre con verde): en el atlas, la fila de corteza tira a rojo, no a gris.
+	var tex: Texture2D = veg.texturas[e] if veg.texturas.size() > e else null
+	if m.comprobar(tex != null and tex.resource_path.contains("almacigo"), "almácigo: tiene su atlas"):
+		var img := tex.get_image()
+		if img.is_compressed():
+			img.decompress()
+		var suma := Color(0, 0, 0)
+		var n := 0
+		for y in range(int(img.get_height() * 0.45), int(img.get_height() * 0.75), 8):
+			for x in range(0, img.get_width(), 8):
+				suma += img.get_pixel(x, y)
+				n += 1
+		var medio := suma / maxf(n, 1)
+		m.mayor_que(medio.r - medio.b, 0.2, "almácigo: la corteza es rojiza (rojo − azul)")
+	var rala := 0
+	var espesa := 0
+	var movidas := 0
+	for i in 10000:
+		var t := (i + 0.5) / 10000.0
+		var en_rala := veg.especie_en(10.0, 0.05, 0.1, t)
+		rala += 1 if en_rala == e else 0
+		espesa += 1 if veg.especie_en(10.0, 0.05, 0.9, t) == e else 0
+		var p := lerpf(veg.prob_selva_min, veg.prob_selva_max, 0.0)
+		var q := p + veg.prob_palma_real
+		movidas += 1 if (t < p and en_rala != Vegetacion.SELVA) or (t >= p and t < q and en_rala != Vegetacion.PALMA_REAL) else 0
+	m.mayor_que(float(rala), 200.0, "almácigo: sale en la selva rala (de 10000 candidatos)")
+	m.menor_que(float(espesa), 0.5, "almácigo: no en la espesa")
+	m.casi(float(movidas), 0.0, 0.5, "almácigo: sin quitarle sitio a la caoba ni a la palma real")
+
+
 ## Los modelos de cerca de las otras tres especies, hechos como la palmera: madera de geometría con
 ## normales suaves y corteza de Poly Haven, hojas en tarjetas recortadas. Miden lo mismo que su
 ## impostor (ALTO × ANCHO), que es la imagen de Meshy de la que salen. Y las cuatro llevan mapa de
@@ -930,7 +2574,7 @@ static func _plantas(m: MarcoPruebas, arbol: SceneTree) -> void:
 	if not m.comprobar(veg != null and veg.has_method("malla"), "hay vegetación en el mundo"):
 		return
 	var consts: Dictionary = veg.get_script().get_script_constant_map()
-	var nombres := ["palmera", "mangle", "selva", "matorral"]
+	var nombres := ["palmera", "mangle", "selva", "matorral", "palma real", "ceiba", "almácigo", "cactus", "maguey", "plátano", "caña"]
 	# Triángulos que se le dan a cada una: el mangle y la caoba tienen mucha madera.
 	var tope := [700, 950, 1000, 700]
 	for e in range(1, 4):
@@ -993,7 +2637,7 @@ static func _plantas(m: MarcoPruebas, arbol: SceneTree) -> void:
 					hueco += 1.0 if img.get_pixel(x, y).a < 0.5 else 0.0
 			hueco /= maxf(n, 1)
 		m.mayor_que(hueco, 0.1, "%s: las hojas son tarjetas recortadas (fracción transparente)" % nombre)
-	for e in 4:
+	for e in Vegetacion.ESPECIES:
 		var mat: ShaderMaterial = veg.call("material_planta", e)
 		m.comprobar(mat != null and mat.get_shader_parameter("normales") != null,
 			"%s: la madera lleva mapa de normales" % nombres[e])
@@ -1120,9 +2764,9 @@ static func _hojas(m: MarcoPruebas, arbol: SceneTree) -> void:
 			"%s: hojas sueltas hasta %.0f m y ramilletes desde ahí" % [nombre, d_hojas])
 	# Luz de volumen en todas las copas, de hojas sueltas y de ramilletes.
 	var esfera_ok := true
-	for e in 4:
+	for e in Vegetacion.ESPECIES:
 		for mat in [veg.call("material_planta", e), veg.call("material_planta_lejos", e)] + \
-				([veg.call("material_hojas", e)] if e > 0 else []):
+				([veg.call("material_hojas", e)] if not Vegetacion.es_palma(e) else []):
 			var f = (mat as ShaderMaterial).get_shader_parameter("esfera")
 			var c = (mat as ShaderMaterial).get_shader_parameter("centro_copa")
 			esfera_ok = esfera_ok and f != null and float(f) > 0.3 and c != null \
@@ -1156,7 +2800,9 @@ static func _arranque_pruebas(m: MarcoPruebas, arbol: SceneTree, arch: Archipiel
 	m.menor_que(rel.altura_en(p), -3.0, "con agua de sobra para el barco (fondo, m)")
 	# Las tres plantas de ramas a menos de 150 m, y tierra a menos de 60 m delante (al norte, −Z, que es
 	# hacia donde mira el barco al arrancar).
-	var cuenta := [0, 0, 0, 0]
+	var cuenta := []
+	cuenta.resize(Vegetacion.ESPECIES)
+	cuenta.fill(0)
 	var cel: Vector2i = rel.celda_de(p)
 	for dz in range(-1, 2):
 		for dx in range(-1, 2):
@@ -1171,7 +2817,7 @@ static func _arranque_pruebas(m: MarcoPruebas, arbol: SceneTree, arch: Archipiel
 					cuenta[esp[i]] += 1
 	m.comprobar(cuenta[Vegetacion.MANGLE] > 0 and cuenta[Vegetacion.SELVA] > 0 and cuenta[Vegetacion.MATORRAL] > 0,
 		"con mangle, caoba y uva de playa a menos de 150 m",
-		"palmera %d, mangle %d, selva %d, uva %d" % cuenta)
+		"palmera %d, mangle %d, selva %d, uva %d, palma real %d, ceiba %d, almácigo %d, cactus %d, maguey %d, plátano %d, caña %d" % cuenta)
 	var tierra := false
 	for k in range(1, 13):
 		tierra = tierra or rel.altura_en(p + Vector2(0, -5.0 * k)) > 0.0
@@ -1553,3 +3199,163 @@ static func _hojas_en_ramas(malla: Mesh, tope: float) -> float:
 				break
 		sujetas += 1 if cerca else 0
 	return float(sujetas) / hojas.size()
+
+
+## Donde el usuario vio una grieta en la arena baja y guardó la partida a pie (26-10-2026, «cerca de
+## Tierra Firme»): en absoluto, a 3,6 m del borde entre las celdas (−99, −24) y (−98, −24).
+const PUNTO_COSTURA := Vector2(-98003.63, -23198.13)
+## Y el barco de esa partida, fondeado a 2,8 km.
+const BARCO_COSTURA := Vector2(-100112.49, -25087.24)
+
+
+## Las celdas vecinas casan en su borde en TODAS las combinaciones que se dibujan: detalle contra
+## detalle en cualquier par de niveles de LOD, silueta contra silueta y detalle contra silueta (el anillo
+## donde el detalle ya no está cargado). Antes del 26-10-2026 la silueta, de 40 m entre alturas, se
+## separaba del detalle hasta 12,7 m en esta zona y 172 m en el Caribe: era la grieta que veía el usuario.
+## Las mallas salen de las mismas funciones que usa el gestor.
+static func _costuras(m: MarcoPruebas, arbol: SceneTree) -> void:
+	var g := arbol.get_first_node_in_group("tierra")
+	var rel: Relieve = g.get("relieve") if g != null else null
+	if not m.comprobar(rel != null and rel.listo(), "hay relieve cargado para medir costuras"):
+		return
+	var c0 := rel.celda_de(PUNTO_COSTURA)
+	var lado := rel.lado
+	var mallas := {}
+	var agujeros := 0
+	var caras := 0
+	var arriba := 0
+	for dz in range(-1, 2):
+		for dx in range(-1, 2):
+			var c := c0 + Vector2i(dx, dz)
+			if not rel.tiene(c):
+				continue
+			var det := GestorTierra._malla(rel.leer(c), lado, rel.paso, true)
+			var sil: Mesh
+			if g.has_method("malla_silueta"):
+				sil = g.call("malla_silueta", rel, c)
+			else:
+				sil = GestorTierra._malla(rel.leer_basto(c), rel.lado_basto, rel.paso * rel.basto, false)
+			var lods: Array = []
+			for ix in CosturasRelieve.niveles(det):
+				lods.append(CosturasRelieve.perfiles(det, ix, lado, rel.paso))
+			var si: PackedInt32Array = sil.surface_get_arrays(0)[Mesh.ARRAY_INDEX]
+			var sv: PackedVector3Array = sil.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+			mallas[c] = {"lods": lods, "sil": CosturasRelieve.perfiles(sil, si, lado, rel.paso)}
+			# La silueta, cerrada por dentro y vista desde arriba (las caras con (B−A)×(C−A) hacia abajo).
+			agujeros += CosturasRelieve.bordes_de(si, sv, (lado - 1) * rel.paso, rel.paso)["metidas"]
+			for k in range(0, si.size(), 3):
+				caras += 1
+				arriba += 1 if (sv[si[k + 1]] - sv[si[k]]).cross(sv[si[k + 2]] - sv[si[k]]).y < 0.0 else 0
+	var peor := {"detalle": [0.0, ""], "silueta": [0.0, ""], "mixta": [0.0, ""]}
+	var anotar := func(tipo: String, d: Vector2, que: String) -> void:
+		if d.x > peor[tipo][0]:
+			peor[tipo] = [d.x, "%s t=%d" % [que, int(d.y)]]
+	var bordes := 0
+	for c in mallas:
+		for s in ["E", "S"]:
+			var v: Vector2i = c + CosturasRelieve.hacia(s)
+			if not mallas.has(v):
+				continue
+			bordes += 1
+			var o := CosturasRelieve.opuesto(s)
+			var a: Dictionary = mallas[c]
+			var b: Dictionary = mallas[v]
+			anotar.call("silueta", CosturasRelieve.max_dif(a["sil"][s], b["sil"][o]), "%s|%s" % [c, v])
+			for la in a["lods"].size():
+				anotar.call("mixta", CosturasRelieve.max_dif(a["lods"][la][s], b["sil"][o]),
+					"%s LOD%d|%s silueta" % [c, la, v])
+				for lb in b["lods"].size():
+					anotar.call("detalle", CosturasRelieve.max_dif(a["lods"][la][s], b["lods"][lb][o]),
+						"%s LOD%d|%s LOD%d" % [c, la, v, lb])
+			for lb in b["lods"].size():
+				anotar.call("mixta", CosturasRelieve.max_dif(a["sil"][s], b["lods"][lb][o]),
+					"%s silueta|%s LOD%d" % [c, v, lb])
+	m.mayor_que(float(bordes), 8.0, "hay bordes que medir alrededor de la grieta de la partida")
+	m.comprobar(agujeros == 0, "las siluetas no tienen aristas abiertas dentro de su celda", "%d" % agujeros)
+	m.comprobar(caras > 0 and arriba == caras, "y todas sus caras miran hacia arriba", "%d de %d" % [arriba, caras])
+	m.menor_que(peor["detalle"][0] * 1000.0, 1.0, "detalle y detalle casan en su borde, en cualquier LOD (mm)",
+		peor["detalle"][1])
+	m.menor_que(peor["silueta"][0] * 1000.0, 1.0, "silueta y silueta casan en su borde (mm)", peor["silueta"][1])
+	m.menor_que(peor["mixta"][0] * 1000.0, 1.0, "detalle y silueta casan en su borde (mm)", peor["mixta"][1])
+
+
+## A pie lejos del barco, el suelo sigue teniendo colisión. El gestor cargaba el detalle (que es lo que
+## lleva la colisión) solo alrededor del BARCO: con la lancha fondeada a 2,8 km, el usuario andaba sobre
+## siluetas sin colisión y cayó al agua de debajo (26-10-2026). Se repite su partida: barco fondeado, el
+## personaje en tierra donde guardó, y a correr con sus teclas.
+static func _a_pie(m: MarcoPruebas, arbol: SceneTree) -> void:
+	var g := arbol.get_first_node_in_group("tierra")
+	var rel: Relieve = g.get("relieve") if g != null else null
+	var b := UtilesPruebas.barco(arbol)
+	var o := arbol.root.get_node_or_null("Origen")
+	if not m.comprobar(rel != null and rel.listo() and b != null and o != null, "hay barco, origen y relieve"):
+		return
+	var vuelta := Vector2(o.a_global(b.global_position).x, o.a_global(b.global_position).z)
+	o.llevar_a(BARCO_COSTURA)
+	b.call("set_ancla", true)
+	await UtilesPruebas.tecla(arbol, KEY_F)
+	for i in 30:
+		await arbol.physics_frame
+	var j := b.get("_jugador") as CharacterBody3D
+	if not m.comprobar(j != null, "el personaje baja a cubierta con F"):
+		return
+	b.call("hombre_al_agua", j)
+	var poner := func(p: Vector2) -> void:
+		var l: Vector3 = o.a_local(Vector3(p.x, 0.0, p.y))
+		j.global_position = Vector3(l.x, Oleaje.nivel + rel.altura_en(p) + 1.0, l.z)
+		j.velocity = Vector3.ZERO
+	# Quieto en el aire hasta que el gestor haya tenido tiempo de poner lo que vaya a poner.
+	j.set_physics_process(false)
+	poner.call(PUNTO_COSTURA)
+	var c := rel.celda_de(PUNTO_COSTURA)
+	var t := 0.0
+	while t < 10.0 and g.estado_celda(c) != "cargada":
+		await arbol.process_frame
+		t += arbol.root.get_process_delta_time()
+	m.comprobar(g.estado_celda(c) == "cargada", "a pie a 2,8 km del barco, la celda donde está tiene detalle",
+		"%s a los %.1f s" % [g.estado_celda(c), t])
+	poner.call(PUNTO_COSTURA)
+	j.set_physics_process(true)
+	# Ocho tramos de 8 s corriendo, girando 45° entre uno y otro: cruza el borde con (−98, −24), que
+	# está a 3,6 m. Una caída es el centro de la cápsula 0,3 m por debajo del suelo (de pie va 0,9 por
+	# encima) donde el suelo está sobre el agua.
+	var caidas := 0
+	var primera := ""
+	var hundido := false
+	for tramo in 8:
+		j.rotate_y(deg_to_rad(45.0))
+		for k in [KEY_SHIFT, KEY_W]:
+			var e := InputEventKey.new()
+			e.keycode = k
+			e.physical_keycode = k
+			e.pressed = true
+			Input.parse_input_event(e)
+		for paso in 480:
+			await arbol.physics_frame
+			var q: Vector3 = o.a_global(j.global_position)
+			var s := Oleaje.nivel + rel.altura_en(Vector2(q.x, q.z))
+			var bajo := s > Oleaje.nivel + 0.3 and j.global_position.y < s - 0.3
+			if bajo and not hundido:
+				caidas += 1
+				if primera == "":
+					primera = "tramo %d, (%.1f, %.1f), celda %s %s" % [tramo, q.x, q.z,
+						rel.celda_de(Vector2(q.x, q.z)), g.estado_celda(rel.celda_de(Vector2(q.x, q.z)))]
+			hundido = bajo
+		for k in [KEY_W, KEY_SHIFT]:
+			var e := InputEventKey.new()
+			e.keycode = k
+			e.physical_keycode = k
+			e.pressed = false
+			Input.parse_input_event(e)
+		if hundido:
+			var q: Vector3 = o.a_global(j.global_position)
+			poner.call(Vector2(q.x, q.z))
+			hundido = false
+	m.comprobar(caidas == 0, "andando por la arena lejos del barco no se cuela por el suelo",
+		"%d caídas%s" % [caidas, "" if primera == "" else "; la primera en " + primera])
+	# Al timón y el barco a donde estaba.
+	await UtilesPruebas.tecla(arbol, KEY_F)
+	b.call("set_ancla", false)
+	o.llevar_a(vuelta)
+	for i in 30:
+		await arbol.physics_frame

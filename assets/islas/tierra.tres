@@ -1,9 +1,24 @@
 [gd_resource type="ShaderMaterial" format=3]
 
 [ext_resource type="Shader" path="res://assets/shaders/tierra.gdshader" id="1_v8tpl"]
-[ext_resource type="Texture2D" path="res://assets/islas/texturas/arena.tres" id="2_axgxt"]
-[ext_resource type="Texture2D" path="res://assets/islas/texturas/hierba.tres" id="3_ehjof"]
-[ext_resource type="Texture2D" path="res://assets/islas/texturas/roca.tres" id="4_348xq"]
+[ext_resource type="Texture2D" path="res://assets/textures/terreno/sand_03_diff_2k.jpg" id="2_axgxt"]
+[ext_resource type="Texture2D" path="res://assets/textures/terreno/grass004_color_2k.jpg" id="3_ehjof"]
+[ext_resource type="Texture2D" path="res://assets/textures/terreno/dark_rock_diff_2k.jpg" id="4_348xq"]
+[ext_resource type="Texture2D" path="res://assets/textures/terreno/damp_beach_sand_02_diff_2k.jpg" id="5_mojada"]
+[ext_resource type="Texture2D" path="res://assets/textures/terreno/coral_ground_02_diff_2k.jpg" id="6_fondo"]
+[ext_resource type="Texture2D" path="res://assets/textures/terreno/red_laterite_soil_stones_diff_2k.jpg" id="7_tierra"]
+[ext_resource type="Texture2D" path="res://assets/textures/terreno/forest_leaves_02_diff_2k.jpg" id="8_selva"]
+[ext_resource type="Texture2D" path="res://assets/textures/terreno/coast_land_rocks_01_diff_2k.jpg" id="9_costa"]
+[ext_resource type="Texture2D" path="res://assets/textures/terreno/dark_rock_nor_gl_2k.jpg" id="10_nroca"]
+[ext_resource type="Texture2D" path="res://assets/textures/terreno/coast_land_rocks_01_nor_gl_2k.jpg" id="11_ncosta"]
+[ext_resource type="Texture2D" path="res://assets/textures/terreno/sand_03_nor_gl_2k.jpg" id="12_narena"]
+[ext_resource type="Texture2D" path="res://assets/textures/terreno/damp_beach_sand_02_nor_gl_2k.jpg" id="13_nmojada"]
+[ext_resource type="Texture2D" path="res://assets/textures/terreno/grass004_nor_gl_2k.jpg" id="14_nhierba"]
+[ext_resource type="Texture2D" path="res://assets/textures/terreno/red_laterite_soil_stones_nor_gl_2k.jpg" id="15_ntierra"]
+[ext_resource type="Texture2D" path="res://assets/textures/terreno/forest_leaves_02_nor_gl_2k.jpg" id="16_nselva"]
+[ext_resource type="Texture2D" path="res://assets/textures/terreno/coral_ground_02_nor_gl_2k.jpg" id="17_nfondo"]
+[ext_resource type="Texture2D" path="res://assets/textures/terreno/aerial_beach_02_diff_2k.jpg" id="18_grande"]
+[ext_resource type="Texture2D" path="res://assets/textures/terreno/aerial_beach_02_nor_gl_2k.jpg" id="19_ngrande"]
 
 [resource]
 render_priority = 0
@@ -11,9 +26,24 @@ shader = ExtResource("1_v8tpl")
 shader_parameter/arena = ExtResource("2_axgxt")
 shader_parameter/hierba = ExtResource("3_ehjof")
 shader_parameter/roca = ExtResource("4_348xq")
-shader_parameter/rep_arena = 0.35
-shader_parameter/rep_hierba = 0.18
-shader_parameter/rep_roca = 0.12
+shader_parameter/arena_mojada = ExtResource("5_mojada")
+shader_parameter/fondo = ExtResource("6_fondo")
+shader_parameter/tierra_roja = ExtResource("7_tierra")
+shader_parameter/suelo_selva = ExtResource("8_selva")
+shader_parameter/roca_costa = ExtResource("9_costa")
+shader_parameter/normal_roca = ExtResource("10_nroca")
+shader_parameter/normal_roca_costa = ExtResource("11_ncosta")
+shader_parameter/normal_arena = ExtResource("12_narena")
+shader_parameter/normal_arena_mojada = ExtResource("13_nmojada")
+shader_parameter/normal_hierba = ExtResource("14_nhierba")
+shader_parameter/normal_tierra_roja = ExtResource("15_ntierra")
+shader_parameter/normal_suelo_selva = ExtResource("16_nselva")
+shader_parameter/normal_fondo = ExtResource("17_nfondo")
+shader_parameter/arena_grande = ExtResource("18_grande")
+shader_parameter/normal_arena_grande = ExtResource("19_ngrande")
+shader_parameter/rep_arena = 0.5
+shader_parameter/rep_hierba = 0.5
+shader_parameter/rep_roca = 0.41
 shader_parameter/cota_arena = 1.8
 shader_parameter/pendiente_roca = 0.3
 shader_parameter/tinte_mojado = Vector3(0.55, 0.5, 0.42)

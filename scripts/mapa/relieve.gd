@@ -118,6 +118,35 @@ func leer_basto(c: Vector2i) -> PackedFloat32Array:
 	return _componer(_bastos, e.x, lado_basto * lado_basto, e.y)
 
 
+## Las cuatro filas del borde de la celda a resolución FINA (251 alturas cada una), sin decodificar el
+## resto: {"N": j = 0, "S": j = 250, "O": i = 0, "E": i = 250}. Son las mismas que las de la vecina, y
+## los LOD del detalle las conservan enteras, así que una silueta cosida con ellas casa con cualquier
+## vecina (`GestorTierra.malla_silueta`). Para un hilo: lee y descomprime el fichero entero.
+func leer_bordes(c: Vector2i) -> Dictionary:
+	var r := {}
+	if not tiene(c):
+		return r
+	var crudo := FileAccess.get_file_as_bytes("%s/c_%d_%d.alt" % [carpeta, c.x, c.y])
+	var datos := crudo.decompress_dynamic(-1, FileAccess.COMPRESSION_GZIP)
+	var capas: int = (_indice[c] as Vector2i).y
+	var n := lado * lado
+	for s in ["N", "S", "O", "E"]:
+		var f := PackedFloat32Array()
+		f.resize(lado)
+		for t in lado:
+			var k: int
+			match s:
+				"N": k = t
+				"S": k = (lado - 1) * lado + t
+				"O": k = t * lado
+				_: k = t * lado + lado - 1
+			f[t] = datos.decode_half(k * 2)
+			if capas >= 2:
+				f[t] += escala_vertical * datos.decode_half((n + k) * 2)
+		r[s] = f
+	return r
+
+
 ## Cambia la escala vertical y olvida las celdas ya leídas con la anterior. Lo ya construido en el
 ## mundo (mallas, colisión) no cambia hasta que la celda se vuelva a cargar.
 func poner_escala_vertical(e: float) -> void:

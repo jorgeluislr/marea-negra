@@ -47,6 +47,12 @@ signal impacto_recibido(donde: Vector3)
 @export_range(0.0, 0.5) var cia_en_el_ojo := 0.08
 @export var angulo_muerto := 45.0
 @export var angulo_optimo := 100.0
+## Grados, desde el borde de la zona muerta, en los que la vela pasa de flamear a portar.
+@export var ancho_portar := 6.0
+## Lo que tira la vela recién llena, en el borde de la zona muerta, como fracción de lo que tira
+## en `angulo_optimo`. Alto en un aparejo de cuchillo (cangreja, foque); un aparejo redondo
+## ciñe peor y lo tendrá más bajo.
+@export_range(0.0, 1.0) var rendimiento_cenida := 0.6
 @export_range(0.0, 1.0) var empuje_delantera := 0.4   # propulsión que aporta la vela delantera
 @export_range(0.0, 1.0) var empuje_trasera := 0.6     # propulsión que aporta la vela trasera
 @export var sesgo_giro_velas := 0.5                    # giro por balance de velas (rad/s a plena vela)
@@ -1363,11 +1369,22 @@ func factor_viento_en(rumbo: Vector3) -> float:
 	if fwd.length() < 0.001:
 		return 0.0
 	fwd = fwd.normalized()
-	var cos_ang := fwd.dot(-wind)
-	var cos_muerto := cos(deg_to_rad(angulo_muerto))
-	var cos_optimo := cos(deg_to_rad(angulo_optimo))
-	var t := clampf((cos_muerto - cos_ang) / (cos_muerto - cos_optimo), 0.0, 1.0)
-	return t * t * (3.0 - 2.0 * t)
+	# **Un aparejo de cuchillo porta en cuanto sale de la zona muerta.** La curva de antes era una
+	# «S» en coseno desde `angulo_muerto` hasta `angulo_optimo`, plana en los dos extremos: con 40 y
+	# 95 daba 0,014 a 45°, 0,056 a 50° y 0,23 a 60°, así que la zona muerta parecía de 55°. Ahora
+	# son dos tramos que se multiplican:
+	#   · `ancho_portar` grados en los que la vela deja de flamear y se llena (0 → 1, en «S»);
+	#   · lo que tira ya llena: `rendimiento_cenida` en el borde, y sube en seno —rápido al
+	#     principio, plano al llegar— hasta 1 en `angulo_optimo`. De ahí a popa, entero.
+	# Con la balandra: 0,32 a 43°, 0,67 a 46°, 0,82 a 60° y 0,92 a 70°.
+	var ang := rad_to_deg(acos(clampf(fwd.dot(-wind), -1.0, 1.0)))
+	var a := ang - angulo_muerto
+	if a <= 0.0:
+		return 0.0
+	var s := clampf(a / maxf(ancho_portar, 0.01), 0.0, 1.0)
+	var llena := s * s * (3.0 - 2.0 * s)
+	var t := clampf(a / maxf(angulo_optimo - angulo_muerto, 0.01), 0.0, 1.0)
+	return llena * lerpf(rendimiento_cenida, 1.0, sin(t * PI * 0.5))
 
 
 # ── Timón ────────────────────────────────────────────────────────────────────

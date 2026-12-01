@@ -62,3 +62,7 @@ assets/islas/relieve/
 # Vídeo de fondo del menú (lo graba tools/grabar_portada.tscn): pesa decenas de MB y se regenera;
 # va a Drive con los demás pesados. Sin él el menú se queda con el fondo liso.
 assets/video/*.ogv
+
+# Cascos de prueba (horneados por comparar): mismo criterio que assets/models, van a Drive.
+assets/models/prueba/*.glb
+assets/models/prueba/*.png

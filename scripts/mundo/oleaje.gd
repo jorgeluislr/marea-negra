@@ -165,6 +165,13 @@ func _process(delta: float) -> void:
 	_eje = _eje.rotated(_eje.angle_to(objetivo)
 		* (1.0 - exp(-delta / maxf(inercia_rumbo, 0.001)))).normalized()
 	_recalcular()
+	_vigilar_abrigo()
+
+
+func _exit_tree() -> void:
+	if _abrigo_tarea >= 0:
+		WorkerThreadPool.wait_for_task_completion(_abrigo_tarea)
+		_abrigo_tarea = -1
 
 
 ## Hacia dónde sopla el viento DE FONDO, en planta. `Viento.direccion_base` y no
@@ -304,16 +311,29 @@ func rolar_de_golpe() -> void:
 func desplazamiento(p: Vector2, reloj := -1.0) -> Vector3:
 	var tt: float = t if reloj < 0.0 else reloj
 	var d := Vector3.ZERO
+	var costa := costa_en(p)
+	var cede := 0.0
+	var ola := ola_en(p)
 	for i in _coef.size():
 		var c: Vector4 = _coef[i]
 		if c.x <= 0.0 or c.y <= 0.0:
 			continue
-		var a: float = _amplitud(i, p, tt)
+		var ac := _amplitud(i, p, tt, costa, ola)
+		cede += ac.y
+		var a: float = ac.x
 		var f: float = c.x * _dirs[i].dot(p) + _fase_ola[i] - c.w * tt
 		d.y += a * sin(f)
 		var lat: float = c.z * a * cos(f)
 		d.x += _dirs[i].x * lat
 		d.z += _dirs[i].y * lat
+	var o := orilla(p, costa, cede)
+	if o.x > 0.0:
+		var f: float = _fase_orilla(costa, tt)
+		var dir := _dir_orilla(p)
+		d.y += o.x * sin(f)
+		var lat: float = o.z * o.x * cos(f)
+		d.x += dir.x * lat
+		d.z += dir.y * lat
 	return d
 
 
@@ -321,27 +341,284 @@ func desplazamiento(p: Vector2, reloj := -1.0) -> Vector3:
 func normal(p: Vector2, reloj := -1.0) -> Vector3:
 	var tt: float = t if reloj < 0.0 else reloj
 	var n := Vector3(0.0, 1.0, 0.0)
+	var costa := costa_en(p)
+	var cede := 0.0
+	var ola := ola_en(p)
 	for i in _coef.size():
 		var c: Vector4 = _coef[i]
 		if c.x <= 0.0 or c.y <= 0.0:
 			continue
 		var f: float = c.x * _dirs[i].dot(p) + _fase_ola[i] - c.w * tt
-		var ka: float = c.x * _amplitud(i, p, tt)
+		var ac := _amplitud(i, p, tt, costa, ola)
+		cede += ac.y
+		var ka: float = c.x * ac.x
 		n.x -= _dirs[i].x * ka * cos(f)
 		n.z -= _dirs[i].y * ka * cos(f)
 		n.y -= c.z * ka * sin(f)
+	var o := orilla(p, costa, cede)
+	if o.x > 0.0:
+		var f: float = _fase_orilla(costa, tt)
+		var dir := _dir_orilla(p)
+		var ka: float = o.y * o.x
+		n.x -= dir.x * ka * cos(f)
+		n.z -= dir.y * ka * cos(f)
+		n.y -= o.z * ka * sin(f)
 	return n.normalized()
 
 
-## Amplitud del tren `i` en el punto `p`: la suya, hundida por su grupo. Espejo de la parte de
-## `oleaje_amp()` que no es LOD — el LOD no se refleja aquí a propósito, porque lo que responde
-## este autoload es la ola entera (ver `alcances`).
-func _amplitud(i: int, p: Vector2, tt: float) -> float:
+## Amplitud del tren `i` en el punto `p` (x): la suya, hundida por su grupo, crecida según el fetch y
+## apagada en el bajo; y la energía (y, a²) que el bajo le quita y pasa al tren de orilla. `costa` =
+## `costa_en(p)`. Espejo de la parte de `oleaje_amp()` que no es LOD — el LOD no se refleja aquí a
+## propósito, porque lo que responde este autoload es la ola entera (ver `alcances`). `ola` =
+## `ola_en(p)`; si no se da, se lee.
+func _amplitud(i: int, p: Vector2, tt: float, costa: Vector3, ola := Vector2(-1.0, 0.0)) -> Vector2:
+	var cr := crece(i, costa.x)
+	var a: float = _coef[i].y
 	var g: Vector4 = _grupo[i]
-	if g.w <= 0.0:
-		return _coef[i].y
-	return _coef[i].y * (1.0 - g.w * (0.5 + 0.5 * sin(Vector2(g.x, g.y).dot(p) + _fase_grupo[i]
-		- g.z * tt)))
+	if g.w > 0.0:
+		a *= 1.0 - g.w * (0.5 + 0.5 * sin(Vector2(g.x, g.y).dot(p) + _fase_grupo[i] - g.z * tt))
+	if ola.x < 0.0:
+		ola = ola_en(p)
+	var hd := 1.0 - ola.x * (1.0 - hondo(i, ola.y))
+	var llega := a * maxf(cr, ORILLA_RODEO)
+	return Vector2(a * cr * hd, llega * llega * (1.0 - hd * hd))
+
+
+# --- Abrigo de la tierra ---------------------------------------------------------------------------
+
+## Fetch con el que la ola más larga de la mar (`LARGOS[0]`) es la ola de PICO, en metros. Las demás,
+## según JONSWAP: la ola de pico se alarga con el fetch a la potencia 2/3 (`f_p ∝ F^-1/3`), así que el
+## fetch en que una ola pasa a ser la de pico (`F_i`) va con su largo a la potencia 1,5. Con 2,5 km, la
+## de 53 m lo es a 2,5 km y la de 6,9 m a 120 m.
+##
+## Por encima de `F_i` la ola está hecha (1). Por debajo es MÁS LARGA que la de pico, y el espectro la
+## corta en exponencial —el `exp(−5/4·(f_p/f)⁴)` de Pierson-Moskowitz—: en amplitud,
+## `exp(−0,625·((F_i/F)^(4/3) − 1))`. A la mitad de su fetch queda el 39 %; a la cuarta parte, el 3 %.
+##
+## Es la escala de ESTE mar, no la real: con 10 m/s de viento una ola de 53 m pide en el mar de verdad
+## unos 90 km de fetch, y este mundo está a 1/12. Lo que se respeta es la forma de la ley. Dos versiones
+## anteriores, medidas a 60 m de una costa a sotavento: 25 longitudes de onda para todas dejaba el 40 %
+## de la mar; la raíz del fetch (que es la ley de la altura DE PICO, no la de cada ola) dejaba el 72 % de
+## la ola de 7 m, y ese picado iba mar adentro y tapaba a las olas de orilla.
+const ABRIGO_SATURA := 2500.0
+## Lo que queda de cada tren pegado a una costa a sotavento: casi nada, pero no un espejo. Es un SUELO
+## (`max`), no un punto de partida: sumado a todo el crecimiento (`lerp`) la ola larga quedaba al 26 %.
+const ABRIGO_MINIMO := 0.12
+## El mapa se rehace cuando el barco se aleja tanto del centro (m) o la mar rola tanto (grados).
+const ABRIGO_REHACER_M := 700.0
+const ABRIGO_REHACER_GRADOS := 4.0
+
+## Con `false`, mar abierta en todas partes (para medir con y sin).
+var abrigo_activo := true
+## Con `true` el mapa no se rehace solo (lo pone `construir_abrigo_ya()`).
+var abrigo_fijo := false
+## El mapa en uso, o `null` mientras no haya relieve.
+var abrigo: AbrigoCosta = null
+var _abrigo_tex: ImageTexture = null
+var _orilla_tex: ImageTexture = null
+var _abrigo_tarea := -1
+var _abrigo_hecho: AbrigoCosta = null
+
+
+## Lo que cada tren necesita de la costa (el `ola_costa` del shader): x = `F_i^(4/3)`, y = fondo en que
+## se apaga (0,1 de su largo), z = fondo en que está entero (0,5), w = `F_i`. Solo depende de `LARGOS`.
+func costa_del_tren(i: int) -> Vector4:
+	var largo: float = LARGOS[i]
+	var hecha: float = ABRIGO_SATURA * pow(largo / float(LARGOS[0]), 1.5)
+	return Vector4(pow(hecha, 4.0 / 3.0), 0.1 * largo, 0.5 * largo, hecha)
+
+
+## Cuánto ha crecido el tren `i` con `fetch` metros de mar libre: de `ABRIGO_MINIMO` a 1. Espejo de
+## `oleaje_crece()`.
+func crece(i: int, fetch: float) -> float:
+	var c := costa_del_tren(i)
+	if fetch >= c.w:
+		return 1.0
+	return maxf(ABRIGO_MINIMO, exp(-0.625 * (c.x * pow(maxf(fetch, 1.0), -4.0 / 3.0) - 1.0)))
+
+
+## Fetch en el punto LOCAL `p`, en metros. Espejo de `oleaje_fetch()`.
+func fetch_en(p: Vector2) -> float:
+	return costa_en(p).x
+
+
+## Lo que dice el mapa en el punto LOCAL `p`: fetch (x), profundidad (y) y tiempo de viaje a la orilla
+## (z). Espejo de `oleaje_costa()`.
+func costa_en(p: Vector2) -> Vector3:
+	if abrigo == null or not abrigo_activo:
+		return Vector3(AbrigoCosta.FETCH_MAX, AbrigoCosta.FONDO_MAX, AbrigoCosta.VIAJE_MAX)
+	var o := get_node_or_null("/root/Origen")
+	return abrigo.leer(float(p.x) + (o.x if o != null else 0.0), float(p.y) + (o.z if o != null else 0.0))
+
+
+## Cuánto queda del tren `i` con `h` de fondo. Espejo de `oleaje_hondo()`.
+func hondo(i: int, h: float) -> float:
+	var c := costa_del_tren(i)
+	if h >= c.z:
+		return 1.0
+	return smoothstep(c.y, c.z, h)
+
+
+# --- Olas de orilla -------------------------------------------------------------------------------
+#
+# Ver la nota de `oleaje_orilla()` en el shader: en el bajo, los trenes de mar abierta se apagan, su
+# energía pasa a un tren que va hacia tierra por las líneas de igual tiempo de viaje, crece y rompe.
+
+## Lo que le llega de cada tren a una costa abrigada: la mar de fondo rodea la isla (difracción y
+## refracción; una isla de 400 m son ocho olas largas). Sin esto, una playa a sotavento sería un espejo
+## y el picado del viento de tierra iría mar adentro.
+const ORILLA_RODEO := 0.5
+## Amplitud máxima / profundidad: la ola rompe cuando su altura llega a 0,5 veces el fondo. Es el índice de
+## una zona de rompiente de olas irregulares (Battjes y Stive, γ ≈ 0,4-0,6), no el 0,78 de una ola sola: con
+## 0,78 rompían con 1,07 m de fondo y la zona de rompiente era una raya pegada a la arena; el usuario la
+## quiso más ancha, ligada a la profundidad (13-11-2026). Ahora empiezan a romper hacia 1,7 m.
+const ORILLA_ROMPE := 0.25
+
+
+## Dónde hay CAUCE para el tren de orilla (0-1) en el punto LOCAL `p` con `h` de fondo. Sus crestas son las
+## líneas de igual tiempo de viaje, y solo valen donde ese tiempo crece mar adentro al ritmo que va la ola.
+## En la cresta del mapa entre dos costas y donde el tiempo topa con `VIAJE_MAX`, no: las crestas saldrían
+## de esa raya. Ahí los trenes de mar abierta siguen como estaban en vez de ceder su energía, y la ola de
+## orilla crece de a poco al alejarse de ella (`AbrigoCosta._cauce()`). Antes de esto (14-11-2026) el
+## 9-12 % de su energía estaba en puntos sin fuente y el usuario veía "una onda que nace de una línea".
+##
+## Devuelve (cauce, fondo que sienten las olas): los trenes se apagan con el fondo promediado en unos 100 m
+## (`AbrigoCosta.fondo_ola`), no con el de bajo el punto. Espejo de `oleaje_cauce()`.
+func ola_en(p: Vector2) -> Vector2:
+	if abrigo == null or not abrigo_activo:
+		return Vector2(0.0, AbrigoCosta.FONDO_MAX)
+	var o := get_node_or_null("/root/Origen")
+	return abrigo.ola_en(float(p.x) + (o.x if o != null else 0.0), float(p.y) + (o.z if o != null else 0.0))
+
+
+## Pendiente del fondo (tan α) en el punto LOCAL `p`. Espejo de `oleaje_pendiente()`.
+func pendiente_en(p: Vector2) -> float:
+	if abrigo == null or not abrigo_activo:
+		return 0.0
+	var o := get_node_or_null("/root/Origen")
+	return abrigo.pendiente_en(float(p.x) + (o.x if o != null else 0.0), float(p.y) + (o.z if o != null else 0.0))
+
+
+## Número de Iribarren de la rompiente en el punto LOCAL `p`: `ξ = tan α / √(H/L₀)`, con la pendiente del
+## fondo, la altura que llevaría la ola sin romper (`2 · w · ORILLA_ROMPE · h`, con `w` lo que le sobra para
+## romper, `orilla(...).w`) y el largo de la ola en mar abierta. Decide cómo rompe: por debajo de 0,5,
+## DESCRESTAMIENTO (playa tendida: la espuma cae por la cara en una zona ancha); de 0,5 a 3,3, VOLUTA (la
+## cresta se enrosca y cae de golpe); por encima, la ola SUBE por la playa casi sin romper. Espejo de
+## `oleaje_iribarren()`.
+func iribarren(p: Vector2, costa: Vector3, w_orilla: float) -> float:
+	var alto := 2.0 * w_orilla * ORILLA_ROMPE * costa.y
+	return pendiente_en(p) / sqrt(maxf(alto, 0.05) / float(LARGOS[0]))
+
+
+## El tren de orilla en el punto LOCAL `p` con la energía `cede` que le dan los trenes: amplitud (x),
+## número de onda (y), Q (z) y cuánto le sobra para romper (w). Espejo de `oleaje_orilla()`.
+func orilla(p: Vector2, costa: Vector3, cede: float) -> Vector4:
+	var h: float = costa.y
+	if cede <= 0.0 or h <= 0.0:
+		return Vector4.ZERO
+	var g := _gradiente(p)
+	var lento := g.length()
+	if lento <= 1e-5:
+		return Vector4.ZERO
+	var k: float = _coef[0].w * lento
+	var green := clampf(pow(0.06 * float(LARGOS[0]) / maxf(h, 0.05), 0.25), 1.0, 2.5)
+	var libre := sqrt(cede) * green
+	var tope := ORILLA_ROMPE * h
+	var a := minf(libre, tope)
+	var q := minf(clampf(libre / maxf(tope, 1e-4), 0.35, 0.9), 0.95 / maxf(k * a, 1e-4))
+	return Vector4(a, k, q, libre / maxf(tope, 1e-4))
+
+
+func _gradiente(p: Vector2) -> Vector2:
+	if abrigo == null or not abrigo_activo:
+		return Vector2.ZERO
+	var o := get_node_or_null("/root/Origen")
+	return abrigo.gradiente_en(float(p.x) + (o.x if o != null else 0.0),
+		float(p.y) + (o.z if o != null else 0.0))
+
+
+## Hacia dónde va el tren de orilla en `p`: hacia tierra, contra el gradiente del tiempo de viaje.
+func _dir_orilla(p: Vector2) -> Vector2:
+	var g := _gradiente(p)
+	return -g / g.length() if g.length() > 1e-5 else Vector2.ZERO
+
+
+## Pulsación del tren de orilla: la de la ola más larga, que es la que llega a la playa. No depende del
+## viento (el largo de cada tren es fijo), así que el mapa no hay que rehacerlo cuando sopla más.
+func _omega_orilla() -> float:
+	return sqrt(G * TAU / float(LARGOS[0]))
+
+
+## Fase del tren de orilla en el instante `tt`. Espejo de `oleaje_orilla_fase()`.
+func _fase_orilla(costa: Vector3, tt: float) -> float:
+	return -_coef[0].w * (costa.z + tt)
+
+
+## Construye el mapa YA, en este hilo, centrado en el punto ABSOLUTO (`ax`, `az`). Para pruebas y
+## herramientas; el juego lo rehace solo en un hilo (`_vigilar_abrigo()`).
+##
+## Deja el mapa FIJO: el hilo no lo rehace hasta `abrigo_fijo = false`. Si no, a los pocos frames lo
+## cambiaría por uno centrado en el barco y la medida vería otro mar.
+func construir_abrigo_ya(ax: float, az: float) -> void:
+	abrigo_fijo = true
+	_poner_abrigo(AbrigoCosta.construir(_relieve(), ax, az, _eje, _omega_orilla()))
+
+
+func _relieve() -> Relieve:
+	if not is_inside_tree():
+		return null
+	var g := get_tree().get_first_node_in_group("tierra")
+	return g.get("relieve") as Relieve if g != null else null
+
+
+## El material de la tierra (`GestorTierra.material`), de donde sale la textura del fondo que se ve a
+## través del agua somera.
+func _material_tierra() -> ShaderMaterial:
+	if not is_inside_tree():
+		return null
+	var g := get_tree().get_first_node_in_group("tierra")
+	return g.get("material") as ShaderMaterial if g != null else null
+
+
+func _poner_abrigo(m: AbrigoCosta) -> void:
+	abrigo = m
+	_abrigo_tex = m.textura() if m != null else null
+	_orilla_tex = m.textura_gradiente() if m != null else null
+
+
+## Rehace el mapa en un hilo cuando el barco se ha alejado o la mar ha rolado, y lo cambia cuando
+## está hecho. El cambio es de golpe, pero solo cambia lejos del barco (al trasladarse, el trozo
+## común es idéntico) o poco (4° de rolada).
+func _vigilar_abrigo() -> void:
+	if _abrigo_tarea >= 0:
+		if not WorkerThreadPool.is_task_completed(_abrigo_tarea):
+			return
+		WorkerThreadPool.wait_for_task_completion(_abrigo_tarea)
+		_abrigo_tarea = -1
+		if not abrigo_fijo:
+			_poner_abrigo(_abrigo_hecho)
+		_abrigo_hecho = null
+	if abrigo_fijo:
+		return
+	var rel := _relieve()
+	if rel == null or not rel.listo():
+		# Una escena sin tierra (la de tormenta, el menú): mar abierta, no el mapa de la anterior.
+		if abrigo != null:
+			_poner_abrigo(null)
+		return
+	var o := get_node_or_null("/root/Origen")
+	var piv := _pivote_actual()
+	var ax: float = float(piv.x) + (o.x if o != null else 0.0)
+	var az: float = float(piv.y) + (o.z if o != null else 0.0)
+	if abrigo != null:
+		var lejos := Vector2(ax - abrigo.centro_x, az - abrigo.centro_z).length() > ABRIGO_REHACER_M
+		var rolado := absf(rad_to_deg(abrigo.eje.angle_to(_eje))) > ABRIGO_REHACER_GRADOS
+		if not lejos and not rolado:
+			return
+	var eje := _eje
+	var omega := _omega_orilla()
+	_abrigo_tarea = WorkerThreadPool.add_task(func():
+		_abrigo_hecho = AbrigoCosta.construir(rel, ax, az, eje, omega))
 
 
 ## Altura ABSOLUTA de la lámina de agua sobre el punto `q` del mundo (x,z), con `nivel` sumado.
@@ -396,18 +673,30 @@ func cobertura_espuma() -> float:
 const ESPUMA_RUIDO := 1.0
 ## Varianza de `n` en `agua_espuma()` (dos octavas de `ruido_d`), MEDIDA con la batería.
 const RUIDO_VALOR2 := 0.08
-## Qué parte de una mancha de espuma es blanca (el encaje deja huecos), MEDIDA con la batería.
-const ESPUMA_RELLENO := 0.33
+## El aspecto de la espuma (burbujas en hebras y manchas), de `blender_src/espuma_textura.py`. Va aquí y
+## no en el material del mar para que el espejo de las pruebas la lea igual que el juego.
+const ESPUMA_TEX := preload("res://assets/textures/mar/espuma.png")
+## Qué parte de la cobertura es borreguillo VIVO (fase A, la ola rompiendo en blanco); el resto es
+## espuma que queda (fase B), fina y translúcida. Del orden de una décima (Monahan y Woolf, 1989).
+const FRACCION_VIVA := 0.1
+## Qué parte de una zona que rompe en vivo pasa de 0,7 de blanco (la red de burbujas deja huecos),
+## MEDIDA con la batería (`mundo/espuma`).
+const ESPUMA_RELLENO_VIVA := 0.48
+## Cuánta área con espuma (más de 0,1) sale por cada unidad de fracción que rompe en un instante:
+## la espuma que queda suma las roturas de los últimos segundos y la red le abre huecos. MEDIDA
+## con la batería (`mundo/espuma`).
+const ESPUMA_AREA := 0.94
 
 
-## Umbral, ancho de la transición y peso del ruido de la espuma (x, y, z) para que cubra
-## `cobertura_espuma()`.
+## Umbral de la espuma que queda, ancho de la transición, peso del ruido y umbral de la espuma
+## viva (x, y, z, w), para que el área con espuma sea `cobertura_espuma()` y la viva
+## `FRACCION_VIVA` de ella.
 ##
 ## Lo que se compara en el shader es lo que se PICA la cresta, `Σ Q·k·A·sin`, más un ruido; una
 ## suma de muchos senos de fase independiente es casi gaussiana, así que la fracción que pasa de
 ## un umbral sale de su desviación y del cuantil normal. Los grupos hunden cada tren entre
 ## `1` y `1 − HONDURA_GRUPO`, y eso le quita varianza: `E[(1 − h·s)²]` con s entre 0 y 1.
-func umbral_espuma() -> Vector3:
+func umbral_espuma() -> Vector4:
 	var s2 := 0.0
 	for c in _coef:
 		var j: float = c.z * c.x * c.y
@@ -416,10 +705,11 @@ func umbral_espuma() -> Vector3:
 	s2 *= 1.0 - h + h * h * 0.375
 	var ruido := ESPUMA_RUIDO * sqrt(s2)
 	var total := sqrt(s2 + ruido * ruido * RUIDO_VALOR2)
-	# La espuma es encaje: dentro de la mancha solo `ESPUMA_RELLENO` es blanco, así que la mancha
-	# tiene que cubrir más para que el blanco medio sea el que pide el viento.
-	var mancha := clampf(cobertura_espuma() / ESPUMA_RELLENO, 1e-7, 0.95)
-	return Vector3(total * _cuantil_normal(1.0 - mancha), 0.15 * total, ruido)
+	var w := cobertura_espuma()
+	var rompe := clampf(w / ESPUMA_AREA, 1e-7, 0.95)
+	var viva := clampf(FRACCION_VIVA * w / ESPUMA_RELLENO_VIVA, 1e-7, 0.95)
+	return Vector4(total * _cuantil_normal(1.0 - rompe), 0.15 * total, ruido,
+		total * _cuantil_normal(1.0 - viva))
 
 
 ## Inversa de la normal tipificada (Abramowitz y Stegun 26.2.23, error < 4,5·10⁻⁴).
@@ -468,3 +758,46 @@ func aplicar(mat: ShaderMaterial) -> void:
 	mat.set_shader_parameter("espuma_umbral", esp.x)
 	mat.set_shader_parameter("espuma_ancho", esp.y)
 	mat.set_shader_parameter("espuma_ruido", esp.z)
+	mat.set_shader_parameter("espuma_umbral_viva", esp.w)
+	mat.set_shader_parameter("espuma_tex", ESPUMA_TEX)
+	# Agua somera: el fondo que se ve a través del agua es el que pinta la tierra bajo el agua, con su
+	# misma textura y escala (`agua_somera()` en agua_detalle). Sin tierra, nada que ver.
+	var tierra_mat := _material_tierra()
+	var fondo: Texture2D = tierra_mat.get_shader_parameter("fondo") if tierra_mat != null else null
+	mat.set_shader_parameter("fondo_activo", 1.0 if fondo != null and abrigo != null and abrigo_activo else 0.0)
+	if fondo != null:
+		mat.set_shader_parameter("fondo_agua", fondo)
+		var rep = tierra_mat.get_shader_parameter("rep_fondo")
+		mat.set_shader_parameter("rep_fondo_agua", float(rep) if rep != null else 0.5)
+		# Y la arena del fondo, la de la playa (`fondo_marino.gdshaderinc` reparte arena y coral). La mojada,
+		# más oscura, dejaba la arena del fondo más apagada que el coral; bajo el agua es clara.
+		var arena: Texture2D = tierra_mat.get_shader_parameter("arena")
+		if arena != null:
+			mat.set_shader_parameter("arena_agua", arena)
+			var rep_a = tierra_mat.get_shader_parameter("rep_arena")
+			mat.set_shader_parameter("rep_arena_agua", float(rep_a) if rep_a != null else 0.5)
+	# Abrigo: el centro va en LOCAL, restando el origen flotante en doble precisión.
+	var con_abrigo := abrigo != null and abrigo_activo and _abrigo_tex != null
+	mat.set_shader_parameter("abrigo_activo", 1.0 if con_abrigo else 0.0)
+	mat.set_shader_parameter("abrigo_paso", AbrigoCosta.PASO)
+	mat.set_shader_parameter("abrigo_lado", float(AbrigoCosta.LADO))
+	mat.set_shader_parameter("abrigo_max", AbrigoCosta.FETCH_MAX)
+	mat.set_shader_parameter("abrigo_satura", ABRIGO_SATURA)
+	mat.set_shader_parameter("abrigo_largo_ref", float(LARGOS[0]))
+	mat.set_shader_parameter("abrigo_minimo", ABRIGO_MINIMO)
+	var por_tren := PackedVector4Array()
+	for i in LARGOS.size():
+		por_tren.append(costa_del_tren(i))
+	mat.set_shader_parameter("ola_costa", por_tren)
+	mat.set_shader_parameter("orilla_omega", _omega_orilla())
+	mat.set_shader_parameter("orilla_rodeo", ORILLA_RODEO)
+	mat.set_shader_parameter("orilla_rompe", ORILLA_ROMPE)
+	mat.set_shader_parameter("orilla_fondo_max", AbrigoCosta.FONDO_MAX)
+	mat.set_shader_parameter("orilla_viaje_max", AbrigoCosta.VIAJE_MAX)
+	if con_abrigo:
+		var o := get_node_or_null("/root/Origen")
+		mat.set_shader_parameter("abrigo_tex", _abrigo_tex)
+		mat.set_shader_parameter("orilla_tex", _orilla_tex)
+		mat.set_shader_parameter("abrigo_eje", abrigo.eje)
+		mat.set_shader_parameter("abrigo_centro", Vector2(
+			abrigo.centro_x - (o.x if o != null else 0.0), abrigo.centro_z - (o.z if o != null else 0.0)))

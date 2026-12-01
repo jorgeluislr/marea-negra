@@ -33,6 +33,9 @@ extends Node3D
 @export var archipielago: Archipielago
 ## Qué crece en cada celda. Sin poner, islas peladas.
 @export var vegetacion: Vegetacion
+## Los poblados, puertos y fortalezas (`Asentamiento`). Cada uno lo construye un `Poblado` en un hilo y
+## lo mete por partes; dentro de su planta no crece vegetación.
+@export var asentamientos: Array[Asentamiento] = []
 ## Material compartido por todo el relieve. El gestor le pone cada frame la curvatura y el nivel del
 ## agua: uno solo, así que una sola escritura vale para todas las celdas.
 @export var material: ShaderMaterial
@@ -46,6 +49,10 @@ extends Node3D
 ## Hasta dónde se ponen plantas, y desde dónde se quitan. La primera es la de los impostores.
 @export var distancia_vegetacion := 2500.0
 @export var distancia_vegetacion_quitar := 3000.0
+## Hasta dónde se pone un poblado (del foco al borde de su círculo), y desde dónde se quita. A ras de
+## agua el horizonte esconde un pueblo de 6 m pasados ~5 km (`Poblado.DISTANCIA_LEJOS`).
+@export var distancia_poblado := 6000.0
+@export var distancia_poblado_quitar := 7000.0
 ## Cada cuánto se revisa qué celdas tocan, en segundos. El barco va a 4,5 m/s.
 @export var intervalo := 0.25
 ## Cuántas construcciones a la vez en los hilos: si se piden de golpe todas las siluetas de 15 km a
@@ -64,9 +71,14 @@ var _siluetas := {}       # Vector2i -> MeshInstance3D
 var _sil_pedidas := {}    # Vector2i -> bool
 var _plantas := {}        # Vector2i -> Node3D
 var _veg_pedidas := {}    # Vector2i -> bool (sigue haciendo falta)
+var _poblados := {}       # índice en `asentamientos` -> Poblado
+var _pob_pedidos := {}    # índice -> bool (sigue haciendo falta)
+var _circulos: Array[Vector3] = []   # (x, z, radio) absolutos de cada asentamiento
 ## Celdas de plantas ya soltadas que se van liberando poco a poco: una celda son cientos de nodos (tres
 ## por especie y parcela de 125 m, más los impostores) y liberarlos de golpe daba un frame de 20 ms.
 var _por_liberar: Array[Node] = []
+## Muros de agrupaciones por montar, uno por frame: [nodo de la celda, datos de `poblar`].
+var _muros_pendientes: Array = []
 ## Se suma cada vez que cambia el nivel de vegetación: lo que llegue de un hilo con otra generación se
 ## hizo con la densidad de antes y se tira.
 var _veg_gen := 0
@@ -97,6 +109,7 @@ func _ready() -> void:
 		if a != null:
 			vegetacion.aplicar_calidad(a.parametros_vegetacion())
 			a.graficos_cambiados.connect(_al_cambiar_graficos)
+		_claros_de_poblados()
 		vegetacion.preparar()
 		vegetacion.aplicar_a_tierra(material)
 	_tareas.append(WorkerThreadPool.add_task(relieve.cargar))
@@ -116,6 +129,27 @@ func foco_actual() -> Node3D:
 	if foco != null and is_instance_valid(foco):
 		return foco
 	return get_tree().get_first_node_in_group("barco_activo") as Node3D
+
+
+## Todos los puntos alrededor de los que se carga: el foco (o el barco activo) y, si el personaje ha
+## bajado del barco —a tierra o al agua—, también él. Con el barco solo, a pie a 2,8 km de la lancha
+## fondeada el usuario andaba sobre siluetas, que no tienen colisión, y cayó al agua de debajo
+## (26-10-2026, prueba `mapa/a_pie`). El detalle se pone alrededor de los dos: el barco necesita su
+## costa para chocar y el personaje su suelo.
+func focos() -> Array[Node3D]:
+	var r: Array[Node3D] = []
+	var f := foco_actual()
+	if f == null:
+		return r
+	r.append(f)
+	if f == foco:
+		return r
+	# El personaje a bordo es hijo del barco; al bajar a tierra o caer al agua deja de serlo (`Barco.
+	# hombre_al_agua`). Es el mismo criterio con el que lo guarda `PartidaGuardada`.
+	var j = f.get("_jugador")
+	if j is Node3D and is_instance_valid(j) and (j as Node3D).is_inside_tree() and (j as Node3D).get_parent() != f:
+		r.append(j as Node3D)
+	return r
 
 
 ## "fuera", "pidiendo" o "cargada".
@@ -161,11 +195,12 @@ func al_dia() -> bool:
 	_mutex.lock()
 	var hay_hechas := not _hechas.is_empty()
 	_mutex.unlock()
-	return _pedidas.is_empty() and _sil_pedidas.is_empty() and _veg_pedidas.is_empty() and not hay_hechas
+	return _pedidas.is_empty() and _sil_pedidas.is_empty() and _veg_pedidas.is_empty() and _pob_pedidos.is_empty() and not hay_hechas
 
 
 func _process(delta: float) -> void:
 	_liberar_poco_a_poco()
+	_poner_muros()
 	if material != null:
 		material.set_shader_parameter("radio_tierra",
 			Horizonte.radio_tierra if Horizonte.activa else 1e12)
@@ -180,26 +215,23 @@ func _process(delta: float) -> void:
 	if _reloj > 0.0:
 		return
 	_reloj = intervalo
-	var f := foco_actual()
-	if f == null:
+	var fs := focos()
+	if fs.is_empty():
 		return
 	# En ABSOLUTO: las celdas lo están, y el barco se recentra cada 2 km.
 	var o := get_node_or_null("/root/Origen")
-	var g: Vector3 = o.a_global(f.global_position) if o != null else f.global_position
-	_revisar(Vector2(g.x, g.z))
+	var puntos := PackedVector2Array()
+	for f in fs:
+		var g: Vector3 = o.a_global(f.global_position) if o != null else f.global_position
+		puntos.append(Vector2(g.x, g.z))
+	_revisar(puntos)
 
 
-func _revisar(p: Vector2) -> void:
-	var c0 := relieve.celda_de(p)
+## Revisa qué tocan los `puntos` (absolutos): cada celda cuenta por el que tenga más cerca.
+func _revisar(puntos: PackedVector2Array) -> void:
+	var p := puntos
 	# Detalle: lo cercano primero, y como mucho `hilos_detalle` a la vez.
-	var r := int(ceil(distancia_carga / relieve.celda))
-	var cerca: Array[Vector2i] = []
-	for dz in range(-r, r + 1):
-		for dx in range(-r, r + 1):
-			var c := c0 + Vector2i(dx, dz)
-			if relieve.tiene(c) and not _detalle.has(c) and not _pedidas.has(c) \
-					and _distancia(c, p) <= distancia_carga:
-				cerca.append(c)
+	var cerca := _alrededor(p, distancia_carga, _pedidas, _detalle)
 	cerca.sort_custom(func(a: Vector2i, b: Vector2i) -> bool: return _distancia(a, p) < _distancia(b, p))
 	for c in cerca:
 		if _pedidas.size() >= hilos_detalle:
@@ -213,14 +245,7 @@ func _revisar(p: Vector2) -> void:
 		_pedidas[c] = _distancia(c, p) <= distancia_descarga
 
 	# Siluetas.
-	var rs := int(ceil(distancia_silueta / relieve.celda))
-	var lejos: Array[Vector2i] = []
-	for dz in range(-rs, rs + 1):
-		for dx in range(-rs, rs + 1):
-			var c := c0 + Vector2i(dx, dz)
-			if relieve.tiene(c) and not _siluetas.has(c) and not _sil_pedidas.has(c) \
-					and _distancia(c, p) <= distancia_silueta:
-				lejos.append(c)
+	var lejos := _alrededor(p, distancia_silueta, _sil_pedidas, _siluetas)
 	lejos.sort_custom(func(a: Vector2i, b: Vector2i) -> bool: return _distancia(a, p) < _distancia(b, p))
 	for c in lejos:
 		if _sil_pedidas.size() >= hilos_silueta:
@@ -231,12 +256,7 @@ func _revisar(p: Vector2) -> void:
 	# Vegetación.
 	var plantas: Array[Vector2i] = []
 	if vegetacion != null:
-		var rv := int(ceil(distancia_vegetacion / relieve.celda))
-		for dz in range(-rv, rv + 1):
-			for dx in range(-rv, rv + 1):
-				var c := c0 + Vector2i(dx, dz)
-				if relieve.tiene(c) and not _plantas.has(c) and not _veg_pedidas.has(c) 						and _distancia(c, p) <= distancia_vegetacion:
-					plantas.append(c)
+		plantas = _alrededor(p, distancia_vegetacion, _veg_pedidas, _plantas)
 		plantas.sort_custom(func(a: Vector2i, b: Vector2i) -> bool: return _distancia(a, p) < _distancia(b, p))
 		for c in plantas:
 			if _veg_pedidas.size() >= hilos_vegetacion:
@@ -252,7 +272,8 @@ func _revisar(p: Vector2) -> void:
 				_por_liberar.append(n)
 		for c in _veg_pedidas.keys():
 			_veg_pedidas[c] = _distancia(c, p) <= distancia_vegetacion_quitar
-	_queda = not cerca.is_empty() or not lejos.is_empty() or not plantas.is_empty()
+	var pob := _revisar_poblados(p)
+	_queda = not cerca.is_empty() or not lejos.is_empty() or not plantas.is_empty() or pob
 	_revisado = true
 	for c in _siluetas.keys():
 		if _distancia(c, p) > distancia_silueta_quitar:
@@ -261,13 +282,40 @@ func _revisar(p: Vector2) -> void:
 			s.queue_free()
 
 
-## Distancia en planta de `p` al rectángulo de la celda `c`; 0 dentro.
-func _distancia(c: Vector2i, p: Vector2) -> float:
+## Las celdas con relieve a menos de `radio` de alguno de los `puntos` que no están ni en `puestas` ni
+## en `pedidas`.
+func _alrededor(puntos: PackedVector2Array, radio: float, pedidas: Dictionary, puestas: Dictionary) -> Array[Vector2i]:
+	var r: Array[Vector2i] = []
+	# Con varios puntos los cuadrados se pisan y una celda saldría dos veces. Con uno no hace falta
+	# llevar la cuenta: las siluetas recorren ~960 celdas en cada revisión.
+	var varios := puntos.size() > 1
+	var vistas := {}
+	var n := int(ceil(radio / relieve.celda))
+	for q in puntos:
+		var c0 := relieve.celda_de(q)
+		for dz in range(-n, n + 1):
+			for dx in range(-n, n + 1):
+				var c := c0 + Vector2i(dx, dz)
+				if varios:
+					if vistas.has(c):
+						continue
+					vistas[c] = true
+				if relieve.tiene(c) and not puestas.has(c) and not pedidas.has(c) \
+						and _distancia(c, puntos) <= radio:
+					r.append(c)
+	return r
+
+
+## Distancia en planta del rectángulo de la celda `c` al más cercano de los `puntos`; 0 dentro.
+func _distancia(c: Vector2i, puntos: PackedVector2Array) -> float:
 	var x0 := c.x * relieve.celda
 	var z0 := c.y * relieve.celda
-	var dx := maxf(maxf(x0 - p.x, 0.0), p.x - (x0 + relieve.celda))
-	var dz := maxf(maxf(z0 - p.y, 0.0), p.y - (z0 + relieve.celda))
-	return Vector2(dx, dz).length()
+	var mejor := INF
+	for p in puntos:
+		var dx := maxf(maxf(x0 - p.x, 0.0), p.x - (x0 + relieve.celda))
+		var dz := maxf(maxf(z0 - p.y, 0.0), p.y - (z0 + relieve.celda))
+		mejor = minf(mejor, Vector2(dx, dz).length())
+	return mejor
 
 
 ## Mete en el árbol UNA pieza terminada por frame, el detalle antes que las siluetas.
@@ -287,7 +335,7 @@ func _recoger() -> void:
 	var k := 0
 	var mejor := 9
 	for i in _hechas.size():
-		var orden: int = {"detalle": 0, "vegetacion": 1}.get(_hechas[i]["tipo"], 2)
+		var orden: int = {"detalle": 0, "vegetacion": 1, "poblado": 1}.get(_hechas[i]["tipo"], 2)
 		if orden < mejor:
 			mejor = orden
 			k = i
@@ -295,6 +343,16 @@ func _recoger() -> void:
 	_mutex.unlock()
 	var c: Vector2i = h["c"]
 	var esquina := Vector3(c.x * relieve.celda, Oleaje.nivel, c.y * relieve.celda)
+	if h["tipo"] == "poblado":
+		var i: int = h["i"]
+		var sigue_p: bool = _pob_pedidos.get(i, false)
+		_pob_pedidos.erase(i)
+		if sigue_p:
+			var pob := Poblado.new()
+			add_child(pob)
+			pob.montar(h["plan"])
+			_poblados[i] = pob
+		return
 	if h["tipo"] == "vegetacion":
 		var sigue_v: bool = _veg_pedidas.get(c, false)
 		_veg_pedidas.erase(c)
@@ -404,6 +462,9 @@ func _poner_plantas(c: Vector2i, esquina: Vector3, d: Dictionary) -> void:
 		n.add_child(sin)
 		if sombra <= 0.0:
 			mi.free()
+	# Los muros de las agrupaciones (el manglar), al frame siguiente y de uno en uno (`_poner_muros`).
+	if d.has("muros_forma"):
+		_muros_pendientes.append([n, d])
 	for e in d["lejos"]:
 		var mi := _multimesh(vegetacion.malla_impostor(), e)
 		mi.material_override = vegetacion.material_impostor()
@@ -414,6 +475,24 @@ func _poner_plantas(c: Vector2i, esquina: Vector3, d: Dictionary) -> void:
 		n.add_child(mi)
 	add_child(n)
 	_plantas[c] = n
+
+
+## Los muros de la primera celda pendiente que siga en el mundo.
+func _poner_muros() -> void:
+	while not _muros_pendientes.is_empty():
+		var par: Array = _muros_pendientes.pop_front()
+		var n: Node3D = par[0]
+		if not is_instance_valid(n) or not n.is_inside_tree() or not n.visible:
+			continue
+		var cuerpo := StaticBody3D.new()
+		cuerpo.name = "Muros"
+		cuerpo.collision_layer = 1
+		cuerpo.collision_mask = 0
+		var cs := CollisionShape3D.new()
+		cs.shape = (par[1] as Dictionary)["muros_forma"]
+		cuerpo.add_child(cs)
+		n.add_child(cuerpo)
+		return
 
 
 static func _multimesh(malla: Mesh, e: Dictionary) -> MultiMeshInstance3D:
@@ -455,7 +534,61 @@ func _soltar(c: Vector2i) -> void:
 	n.queue_free()
 
 
+# ── Poblados ─────────────────────────────────────────────────────────────────────────────────────
+
+## Los claros que dejan los poblados en la vegetación, ANTES de sembrar ninguna celda: el polígono de
+## cada planta para `Vegetacion.poblar` y su círculo para la copa lejana de la tierra.
+func _claros_de_poblados() -> void:
+	_circulos.clear()
+	var polis: Array[PackedVector2Array] = []
+	var circ := PackedVector4Array()
+	for a in asentamientos:
+		if a == null or archipielago == null:
+			_circulos.append(Vector3(INF, INF, 0.0))
+			continue
+		var c := a.circulo(archipielago)
+		_circulos.append(c)
+		polis.append(a.planta(archipielago))
+		circ.append(Vector4(c.x, c.y, c.z, 0.0))
+	if vegetacion != null:
+		vegetacion.poner_claros(polis, circ)
+
+
+## Pide los poblados que tocan y suelta los que se quedan lejos. Devuelve si quedó alguno por pedir.
+func _revisar_poblados(puntos: PackedVector2Array) -> bool:
+	var queda := false
+	for i in asentamientos.size():
+		if i >= _circulos.size() or asentamientos[i] == null:
+			continue
+		var c := _circulos[i]
+		var d := INF
+		for q in puntos:
+			d = minf(d, q.distance_to(Vector2(c.x, c.y)) - c.z)
+		if _poblados.has(i):
+			if d > distancia_poblado_quitar:
+				(_poblados[i] as Node).queue_free()
+				_poblados.erase(i)
+		elif _pob_pedidos.has(i):
+			_pob_pedidos[i] = d <= distancia_poblado_quitar
+		elif d <= distancia_poblado:
+			_pob_pedidos[i] = true
+			queda = true
+			_tareas.append(WorkerThreadPool.add_task(_construir_poblado.bind(i)))
+	return queda
+
+
+func poblado(i: int) -> Poblado:
+	return _poblados.get(i)
+
+
 # ── En los hilos ─────────────────────────────────────────────────────────────────────────────────
+
+func _construir_poblado(i: int) -> void:
+	var plan := Poblado.planificar(asentamientos[i], archipielago, relieve)
+	_mutex.lock()
+	_hechas.append({"tipo": "poblado", "c": Vector2i.ZERO, "i": i, "plan": plan})
+	_mutex.unlock()
+
 
 func _construir_detalle(c: Vector2i) -> void:
 	var h := relieve.leer(c)
@@ -475,17 +608,126 @@ func _construir_detalle(c: Vector2i) -> void:
 
 func _construir_vegetacion(c: Vector2i, gen: int) -> void:
 	var d := vegetacion.poblar(relieve, c)
+	# La forma de los muros de las agrupaciones, también aquí en el hilo (como la forma del terreno en
+	# `_construir_detalle`).
+	var muros: PackedVector3Array = d.get("muros", PackedVector3Array())
+	if not muros.is_empty():
+		var forma := ConcavePolygonShape3D.new()
+		forma.set_faces(muros)
+		forma.backface_collision = true
+		d["muros_forma"] = forma
 	_mutex.lock()
 	_hechas.append({"tipo": "vegetacion", "c": c, "datos": d, "gen": gen})
 	_mutex.unlock()
 
 
 func _construir_silueta(c: Vector2i) -> void:
-	var h := relieve.leer_basto(c)
-	var malla := _malla(h, relieve.lado_basto, relieve.paso * relieve.basto, false)
+	var malla := malla_silueta(relieve, c)
 	_mutex.lock()
 	_hechas.append({"tipo": "silueta", "c": c, "malla": malla})
 	_mutex.unlock()
+
+
+## La silueta de la celda `c`: la rejilla basta (40 m) por dentro y el BORDE a resolución fina (4 m).
+##
+## Con el borde basto, entre la silueta y la celda vecina con detalle se abría una grieta por la que se
+## veía el mar: la silueta corta en línea recta lo que el detalle sigue cada 4 m. Medido el 26-10-2026
+## (`tools/costuras_tierra.tscn`, prueba `mapa/costuras`): 12,7 m en la arena baja de la partida del
+## usuario y hasta 172 m en el Caribe, así que un faldón no lo tapaba. Con el borde fino las dos casan
+## exactas: el generador comparte la fila con la vecina y los LOD del detalle la conservan entera.
+##
+## Entre el borde fino (251 vértices por lado) y la primera fila interior basta (24) va una cremallera de
+## triángulos; las cuatro se tocan en las diagonales de las esquinas.
+static func malla_silueta(rel: Relieve, c: Vector2i) -> ArrayMesh:
+	var hb := rel.leer_basto(c)
+	var bordes := rel.leer_bordes(c)
+	var nb := rel.lado_basto
+	var pb := rel.paso * rel.basto
+	var nf := rel.lado
+	var pf := rel.paso
+	var largo := (nf - 1) * pf
+	var verts := PackedVector3Array()
+	# Interior basto: i, j de 1 a nb − 2.
+	var ni := nb - 2
+	for j in range(1, nb - 1):
+		for i in range(1, nb - 1):
+			verts.append(Vector3(i * pb, hb[j * nb + i], j * pb))
+	var dentro := func(i: int, j: int) -> int: return (j - 1) * ni + (i - 1)
+	# Borde fino: N y S enteros (con las cuatro esquinas), O y E sin las esquinas.
+	var base := verts.size()
+	for t in nf:
+		verts.append(Vector3(t * pf, bordes["N"][t], 0.0))
+	for t in nf:
+		verts.append(Vector3(t * pf, bordes["S"][t], largo))
+	for t in range(1, nf - 1):
+		verts.append(Vector3(0.0, bordes["O"][t], t * pf))
+	for t in range(1, nf - 1):
+		verts.append(Vector3(largo, bordes["E"][t], t * pf))
+	var fino := func(s: String, t: int) -> int:
+		match s:
+			"N": return base + t
+			"S": return base + nf + t
+			"O":
+				if t == 0: return base
+				if t == nf - 1: return base + nf
+				return base + 2 * nf + t - 1
+			_:
+				if t == 0: return base + nf - 1
+				if t == nf - 1: return base + 2 * nf - 1
+				return base + 2 * nf + (nf - 2) + t - 1
+	# Un Array y no un PackedInt32Array: la lambda copiaría el empaquetado y no se vería lo añadido.
+	var tris: Array[int] = []
+	var tri := func(a: int, b: int, d: int) -> void:
+		# Godot dibuja la cara cuyo (B−A)×(C−A) apunta EN CONTRA de la cámara: aquí hacia abajo, para
+		# verla desde arriba (memoria caras-de-malla-en-godot).
+		var n := (verts[b] - verts[a]).cross(verts[d] - verts[a])
+		if n.y > 0.0:
+			tris.append_array([a, d, b])
+		else:
+			tris.append_array([a, b, d])
+	for j in range(1, nb - 2):
+		for i in range(1, nb - 2):
+			var a: int = dentro.call(i, j)
+			tri.call(a, a + 1, a + ni)
+			tri.call(a + 1, a + ni + 1, a + ni)
+	# Cremallera de cada lado: abajo el borde fino, arriba la fila (o columna) interior que le toca. Avanza
+	# por el que tenga el siguiente vértice más atrás a lo largo del lado.
+	for s in ["N", "S", "O", "E"]:
+		var arriba: Array[int] = []
+		for k in range(1, nb - 1):
+			match s:
+				"N": arriba.append(dentro.call(k, 1))
+				"S": arriba.append(dentro.call(k, nb - 2))
+				"O": arriba.append(dentro.call(1, k))
+				_: arriba.append(dentro.call(nb - 2, k))
+		var a := 0
+		var k := 0
+		while a < nf - 1 or k < arriba.size() - 1:
+			var por_abajo := k == arriba.size() - 1 or (a < nf - 1 and (a + 1) * pf <= (k + 2) * pb)
+			if por_abajo:
+				tri.call(fino.call(s, a), fino.call(s, a + 1), arriba[k])
+				a += 1
+			else:
+				tri.call(fino.call(s, a), arriba[k + 1], arriba[k])
+				k += 1
+	var indices := PackedInt32Array(tris)
+	# Normales por caras, ponderadas por área.
+	var normales := PackedVector3Array()
+	normales.resize(verts.size())
+	for q in range(0, indices.size(), 3):
+		var n := -(verts[indices[q + 1]] - verts[indices[q]]).cross(verts[indices[q + 2]] - verts[indices[q]])
+		for e in 3:
+			normales[indices[q + e]] += n
+	for v in normales.size():
+		normales[v] = normales[v].normalized()
+	var arr := []
+	arr.resize(Mesh.ARRAY_MAX)
+	arr[Mesh.ARRAY_VERTEX] = verts
+	arr[Mesh.ARRAY_NORMAL] = normales
+	arr[Mesh.ARRAY_INDEX] = indices
+	var m := ArrayMesh.new()
+	m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+	return m
 
 
 ## Malla de una rejilla de alturas cuadrada de `lado` × `lado` con `paso` metros entre ellas.

@@ -976,8 +976,8 @@ func _propulsion(rumbo: Vector3) -> float:
 ##
 ## No es un adorno: nacio como `angulo_muerto + 8` y **a 48 grados del viento esta balandra solo
 ## da el 0,04 de empuje**. El capitan cenia ahi convencido de que navegaba, y se quedaba 30 s a
-## 0,6 m/s. La curva es mucho mas plana de lo que parece desde `angulo_muerto`: con muerto 40 y
-## optimo 95, hace falta abrirse a unos 65 grados para sacar el 0,35.
+## 0,6 m/s. Con aquella curva hacia falta abrirse a 65 grados para sacar el 0,35; desde el
+## 21-11-2026 la polar porta en `ancho_portar` grados y la balandra lo saca a unos 44.
 ##
 ## Buscarlo en vez de escribirlo es lo mismo que hace `_alcance_real()` con los canones, y por la
 ## misma razon: la lancha, la barca y la goleta tienen otra polar y este numero sera otro sin que

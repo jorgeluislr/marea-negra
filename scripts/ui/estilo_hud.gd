@@ -55,6 +55,19 @@ static func rumbo_de(n: Node3D) -> float:
 	return fposmod(rad_to_deg(atan2(p.x, -p.z)), 360.0)
 
 
+## El personaje del barco si va A PIE —por cubierta, en la jarcia, en tierra o nadando—, o null si
+## está al timón. Lo leen la rosa y la carta, que a pie siguen al personaje y no al barco. Es el
+## mismo criterio que `GestorTierra.focos()` y `PartidaGuardada`: `_jugador` del barco, que sigue
+## apuntando a él aunque haya bajado a tierra o caído al agua.
+static func personaje_a_pie(b: Node) -> Node3D:
+	if b == null or b.get("_andando") != true:
+		return null
+	var j = b.get("_jugador")
+	if j is Node3D and is_instance_valid(j) and (j as Node3D).is_inside_tree():
+		return j as Node3D
+	return null
+
+
 ## De dónde VIENE el viento, en grados de carta. `Viento.direccion` es hacia dónde sopla, que es
 ## lo que necesitan las telas; un marino nombra el viento por donde entra.
 static func viento_desde(direccion: Vector3) -> float:

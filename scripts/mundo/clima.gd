@@ -20,3 +20,6 @@ func activar() -> void:
 	Viento.seguir_calendario = true
 	Viento.aplicar_calendario()
 	Oleaje.rolar_de_golpe()
+	var cielo := get_parent().get_node_or_null("Cielo")
+	if cielo != null:
+		cielo.set("seguir_calendario", true)

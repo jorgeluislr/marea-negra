@@ -77,6 +77,9 @@ func _ready() -> void:
 	# El fino viene después, cuando las telas del barco ya se hayan montado; ver `_a_su_tiempo()`.
 	_construir_malla(RESOLUCION_PROVISIONAL)
 	_poner_faldon()
+	var niebla := BajoAgua.new()
+	niebla.name = "BajoAgua"
+	add_child(niebla)
 	_a_su_tiempo()
 	# Sin esto el agua desaparece a ratos: el motor descarta lo que no toca el frustum usando la
 	# caja de la malla SIN deformar, y la ola saca los vértices de ella.
@@ -93,7 +96,10 @@ func _ready() -> void:
 	if _mat == null:
 		push_warning("mar.gd: el agua no tiene un ShaderMaterial (agua.gdshader).")
 	else:
-		_mat.set_shader_parameter("detalle_superficie", _detalle_de_ajustes())
+		# El PRIMERO de los transparentes: el mar es un solo objeto con el centro en la cámara, así que por
+		# distancia iría el último y borraría el humo y las flechas de delante, que no escriben profundidad.
+		_mat.render_priority = -100
+		_optica_de_ajustes()
 	var o := get_node_or_null("/root/Origen")
 	if o != null:
 		o.recentrado.connect(_al_recentrar)
@@ -103,13 +109,22 @@ func _ready() -> void:
 ## distinta rehace el disco fino (en trozos, como al arrancar).
 func _al_cambiar_graficos() -> void:
 	if _mat != null:
-		_mat.set_shader_parameter("detalle_superficie", _detalle_de_ajustes())
+		_optica_de_ajustes()
 	var r: int = get_node("/root/Ajustes").parametros_mar().get("resolucion", _resolucion_escena)
 	if r == resolucion:
 		return
 	resolucion = r
 	await _construir_malla(r)
 	_fijar_alcances()
+
+
+## Lo que el nivel del mar y los reflejos de `Ajustes` quitan del shader. El nivel bajo se queda con el
+## fondo pintado: no mira a través del agua.
+func _optica_de_ajustes() -> void:
+	var a := get_node_or_null("/root/Ajustes")
+	_mat.set_shader_parameter("detalle_superficie", _detalle_de_ajustes())
+	_mat.set_shader_parameter("transparente", a == null or bool(a.parametros_mar().get("transparente", true)))
+	_mat.set_shader_parameter("refleja", a == null or bool(a.reflejos))
 
 
 func _detalle_de_ajustes() -> bool:

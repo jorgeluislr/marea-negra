@@ -35,13 +35,13 @@ const PERFILES := ["bajo", "medio", "alto", "ultra"]
 ## Lo que pone cada perfil. Medido en el bosque de Tortola (RTX 4060, 1080p): ver la memoria.
 const PERFIL := {
 	"bajo": {"escala_3d": 0.67, "suavizado": "fxaa", "sombras": "baja", "vegetacion": "baja", "mar": "baja",
-		"reflejos": false, "oclusion": false},
+		"nubes": "baja", "reflejos": false, "oclusion": false},
 	"medio": {"escala_3d": 0.77, "suavizado": "fxaa", "sombras": "media", "vegetacion": "media", "mar": "media",
-		"reflejos": false, "oclusion": false},
+		"nubes": "media", "reflejos": false, "oclusion": false},
 	"alto": {"escala_3d": 1.0, "suavizado": "smaa", "sombras": "alta", "vegetacion": "alta", "mar": "alta",
-		"reflejos": true, "oclusion": false},
+		"nubes": "alta", "reflejos": true, "oclusion": false},
 	"ultra": {"escala_3d": 1.0, "suavizado": "taa", "sombras": "ultra", "vegetacion": "ultra", "mar": "alta",
-		"reflejos": true, "oclusion": true},
+		"nubes": "alta", "reflejos": true, "oclusion": true},
 }
 ## Valores admitidos de cada opción suelta (las que no son bool ni número).
 const NIVELES := ["baja", "media", "alta", "ultra"]
@@ -60,6 +60,9 @@ const SOMBRAS := {
 	"alta": {"atlas": 4096, "cascadas": 4, "filtro": RenderingServer.SHADOW_QUALITY_SOFT_LOW},
 	"ultra": {"atlas": 4096, "cascadas": 4, "filtro": RenderingServer.SHADOW_QUALITY_SOFT_HIGH},
 }
+## Hasta dónde da sombra el sol y dónde cortan sus cascadas, en fracción de esa distancia: 30, 54 y 84 m.
+const SOL_DISTANCIA := 120.0
+const SOL_CORTES := Vector3(0.25, 0.45, 0.7)
 ## Lo que cambia en `Vegetacion` cada nivel; lo que no está se queda como en su recurso (el nivel
 ## «alta» es el recurso tal cual). `densidad` es la fracción de plantas que se quedan.
 const VEGETACION := {
@@ -71,9 +74,15 @@ const VEGETACION := {
 }
 ## Lo que cambia en el mar cada nivel; «alta» es el de la escena (512 × 512 con detalle).
 const MAR := {
-	"baja": {"resolucion": 256, "detalle": false},
+	"baja": {"resolucion": 256, "detalle": false, "transparente": false},
 	"media": {"resolucion": 384},
 	"alta": {},
+}
+## Lo que cambia en las nubes del cielo cada nivel: octavas del ruido y si llevan luz propia hacia el sol.
+const NUBES := {
+	"baja": {"octavas": 3, "sombra": false},
+	"media": {"octavas": 4, "sombra": false},
+	"alta": {"octavas": 5, "sombra": true},
 }
 ## El ajuste a la marcha: tras CALENTAR segundos en una escena del mundo, mira la GPU durante VENTANA
 ## segundos y, si la mediana pasa de UMBRAL × el tiempo de una imagen al tope, baja un perfil.
@@ -95,6 +104,7 @@ var suavizado := "smaa"
 var sombras := "alta"
 var vegetacion := "alta"
 var mar := "alta"
+var nubes := "alta"
 var reflejos := true
 var oclusion := false
 ## Fuera del perfil.
@@ -196,11 +206,15 @@ func parametros_mar() -> Dictionary:
 	return MAR.get(mar, {})
 
 
+func parametros_nubes() -> Dictionary:
+	return NUBES.get(nubes, NUBES["alta"])
+
+
 func _admite(nombre: String, valor: Variant) -> bool:
 	match nombre:
 		"sombras", "vegetacion":
 			return valor in NIVELES
-		"mar":
+		"mar", "nubes":
 			return valor in NIVELES_MAR
 		"suavizado":
 			return valor in SUAVIZADOS
@@ -273,6 +287,13 @@ func _al_entrar(n: Node) -> void:
 func _aplicar_a_luz(l: DirectionalLight3D) -> void:
 	l.directional_shadow_mode = {1: DirectionalLight3D.SHADOW_ORTHOGONAL, 2: DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS} \
 		.get(SOMBRAS[sombras]["cascadas"], DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS)
+	# Los valores por defecto de Godot cortaban a 10, 20 y 50 m y sin fundir: desde la cámara del barco, a
+	# 15-20 m de cubierta, ya se estaba en la segunda cascada y se veía la línea de cada corte.
+	l.directional_shadow_max_distance = SOL_DISTANCIA
+	l.directional_shadow_split_1 = SOL_CORTES.x
+	l.directional_shadow_split_2 = SOL_CORTES.y
+	l.directional_shadow_split_3 = SOL_CORTES.z
+	l.directional_shadow_blend_splits = true
 
 
 ## Los reflejos solo se quitan: una escena que no tiene SSR no lo gana por subir los gráficos. Lo que
@@ -374,7 +395,7 @@ func _avisar(texto: String) -> void:
 
 # ── Guardar y cargar ─────────────────────────────────────────────────────────────────────────────
 
-const CLAVES_GRAFICOS := ["perfil", "escala_3d", "suavizado", "sombras", "vegetacion", "mar", "reflejos",
+const CLAVES_GRAFICOS := ["perfil", "escala_3d", "suavizado", "sombras", "vegetacion", "mar", "nubes", "reflejos",
 	"oclusion", "tope_fps", "vsync", "ajuste_automatico"]
 
 

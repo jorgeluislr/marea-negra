@@ -2,7 +2,7 @@
 //
 // La malla es un cuadrado de 1 × 1 con el pie en el origen; la instancia lo escala (ancho en x, alto
 // en y) y aquí se gira hacia la cámara solo en horizontal, que es como se ve un árbol de lejos. El
-// atlas lleva una columna por especie, y la especie viene en `INSTANCE_CUSTOM.r` (especie / 4).
+// atlas lleva una columna por especie, y la especie viene en `INSTANCE_CUSTOM.r` (especie / `especies`).
 //
 // Mismo viento y mismo hundido que `vegetacion.gdshader`: a 2,5 km la curvatura baja 4,9 m.
 shader_type spatial;
@@ -15,9 +15,14 @@ uniform float meneo = 0.35;
 // Desde dónde se dibuja (lo que hay antes es de la malla), planta a planta: ver `vegetacion.gdshader`.
 uniform float desde = 250.0;
 uniform float fundido = 20.0;
+// Cuántas especies (columnas) tiene el atlas: `Vegetacion.ESPECIES`.
+uniform int especies = 4;
 
 varying vec3 tinte;
 varying float dist_planta;
+// 1 = siempre impostor, también de cerca: el interior de las agrupaciones (el manglar), donde no hay
+// modelos (`Vegetacion.poblar`, `INSTANCE_CUSTOM.a`).
+varying float siempre;
 
 
 float tramado(vec2 p) {
@@ -42,18 +47,20 @@ void vertex() {
 	// Luz de copa: hacia arriba y un poco hacia la cámara.
 	vec3 hacia = normalize(vec3(CAMERA_POSITION_WORLD.x - w.x, 0.0, CAMERA_POSITION_WORLD.z - w.z));
 	NORMAL = normalize((VIEW_MATRIX * vec4(normalize(vec3(0.0, 1.0, 0.0) + hacia * 0.6), 0.0)).xyz);
-	UV = vec2((UV.x + floor(INSTANCE_CUSTOM.r * 4.0 + 0.5)) / 4.0, UV.y);
+	float n = float(especies);
+	UV = vec2((UV.x + floor(INSTANCE_CUSTOM.r * n + 0.5)) / n, UV.y);
 	tinte = vec3(mix(0.82, 1.15, INSTANCE_CUSTOM.g));
+	siempre = INSTANCE_CUSTOM.a;
 	// Más cerca que su tramo, el impostor entero se colapsa a un punto: dibujado de cerca y descartado
 	// píxel a píxel costaba casi 1 ms a pie de playa, porque de cerca cada impostor ocupa mucha pantalla.
-	if (dist_planta < desde - fundido) {
+	if (dist_planta < desde - fundido && siempre < 0.5) {
 		VERTEX = vec3(0.0, 0.0, 1.0);
 	}
 }
 
 
 void fragment() {
-	if (smoothstep(desde - fundido, desde, dist_planta) <= tramado(FRAGCOORD.xy)) {
+	if (siempre < 0.5 && smoothstep(desde - fundido, desde, dist_planta) <= tramado(FRAGCOORD.xy)) {
 		discard;
 	}
 	vec4 t = texture(atlas, UV);

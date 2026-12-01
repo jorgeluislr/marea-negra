@@ -3,7 +3,8 @@ extends CanvasLayer
 
 ## La carta del archipiélago: un marco fijo en pantalla y, dentro, una ventana a la carta que se
 ## arrastra con el ratón y se acerca o aleja con la rueda. Se abre y se cierra con la acción
-## `general_carta` (M, o View/Share en el mando) y se abre siempre centrada en el barco.
+## `general_carta` (M, o View/Share en el mando) y se abre centrada en el barco o, a pie, en el
+## personaje, que lleva su propia marca azul mientras la roja del barco dice dónde quedó.
 ##
 ## Dentro de la ventana todo se dibuja en coordenadas de MUNDO llevadas a pantalla con la vista
 ## (`vista_centro`, `metros_por_pixel`): el papel es una baldosa anclada al mundo —por eso se
@@ -24,6 +25,8 @@ const PIXELES_POR_SEGUNDO := 600.0
 @export_range(0.0, 0.2) var margen_pantalla := 0.03
 @export var color_tinta := Color(0.24, 0.16, 0.09)
 @export var color_marca := Color(0.6, 0.06, 0.04)
+## La marca del personaje a pie: azul de carta, para no confundirla con la roja del barco.
+@export var color_jugador := EstiloHud.AZUL_VIENTO
 
 var abierta := false
 ## Qué punto del mundo (x, z) está en el centro de la ventana.
@@ -32,6 +35,8 @@ var vista_centro := Vector2.ZERO
 var metros_por_pixel := 6.0
 ## La marca del barco: su posición es la del barco en pantalla y su giro el de su proa.
 var marca: Control
+## La marca del personaje cuando va a pie: su posición y hacia dónde mira. Al timón no se enseña.
+var marca_jugador: Control
 ## La rosa de los vientos, quieta en la esquina inferior izquierda de la ventana.
 var rosa: TextureRect
 ## Toda la tierra, en una malla en metros de mundo que la vista escala y desplaza.
@@ -86,6 +91,10 @@ func _ready() -> void:
 	marca.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	marca.draw.connect(_dibujar_marca)
 	_ventana.add_child(marca)
+	marca_jugador = Control.new()
+	marca_jugador.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	marca_jugador.draw.connect(_dibujar_marca_jugador)
+	_ventana.add_child(marca_jugador)
 
 	rosa = TextureRect.new()
 	rosa.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -137,8 +146,13 @@ func abrir(si: bool) -> void:
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 		if carta != null:
 			metros_por_pixel = carta.metros_por_pixel
+		# A pie se abre sobre el personaje, que es quien tiene que orientarse; el barco sigue marcado
+		# para saber dónde quedó fondeado.
 		var b := _barco()
-		if b != null:
+		var j := EstiloHud.personaje_a_pie(b)
+		if j != null:
+			vista_centro = _absoluta(j)
+		elif b != null:
 			vista_centro = _absoluta(b)
 		_limitar()
 		_colocar()
@@ -245,16 +259,23 @@ func _colocar() -> void:
 		rosa.position = Vector2(ven.position.x + hueco, ven.end.y - hueco - alto)
 	var b := _barco()
 	marca.visible = b != null
+	var j := EstiloHud.personaje_a_pie(b)
+	marca_jugador.visible = j != null
 	if b == null:
 		return
-	# La marca es hija de la ventana: su posición va relativa a ella.
-	marca.position = mundo_a_pantalla(_absoluta(b)) \
-		- ven.position
-	# Se dibuja apuntando arriba (norte) y se gira hasta la proa. En la carta +X es la derecha y +Z
-	# abajo, igual que la pantalla, así que la proa (x, z) es ya una dirección de pantalla.
-	var proa := -b.global_transform.basis.z
-	marca.rotation = Vector2(0, -1).angle_to(Vector2(proa.x, proa.z))
-	marca.queue_redraw()
+	_poner_marca(marca, b, ven)
+	if j != null:
+		_poner_marca(marca_jugador, j, ven)
+
+
+## La marca es hija de la ventana: su posición va relativa a ella. Se dibuja apuntando arriba
+## (norte) y se gira hasta donde mira el nodo. En la carta +X es la derecha y +Z abajo, igual que la
+## pantalla, así que la proa (x, z) es ya una dirección de pantalla.
+func _poner_marca(mc: Control, n: Node3D, ven: Rect2) -> void:
+	mc.position = mundo_a_pantalla(_absoluta(n)) - ven.position
+	var proa := -n.global_transform.basis.z
+	mc.rotation = Vector2(0, -1).angle_to(Vector2(proa.x, proa.z))
+	mc.queue_redraw()
 
 
 func _barco() -> Node3D:
@@ -321,3 +342,16 @@ func _dibujar_marca() -> void:
 	var c := p.duplicate()
 	c.append(p[0])
 	marca.draw_polyline(c, color_tinta, 1.5, true)
+
+
+## El personaje: un círculo con una punta hacia donde mira, más pequeño que el barco para que, a
+## bordo, las dos marcas se lean una encima de otra.
+func _dibujar_marca_jugador() -> void:
+	var punta := PackedVector2Array([Vector2(0, -14), Vector2(5, -5), Vector2(-5, -5)])
+	marca_jugador.draw_colored_polygon(punta, color_jugador)
+	var borde := punta.duplicate()
+	borde.append(punta[0])
+	marca_jugador.draw_polyline(borde, color_tinta, 1.2, true)
+	marca_jugador.draw_circle(Vector2.ZERO, 6.5, color_jugador)
+	marca_jugador.draw_circle(Vector2.ZERO, 6.5, color_tinta, false, 1.5, true)
+	marca_jugador.draw_circle(Vector2.ZERO, 2.2, EstiloHud.PERGAMINO)

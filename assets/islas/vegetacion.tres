@@ -20,11 +20,41 @@
 [ext_resource type="PackedScene" path="res://assets/models/vegetacion/mangle_hojas.glb" id="18"]
 [ext_resource type="PackedScene" path="res://assets/models/vegetacion/selva_hojas.glb" id="19"]
 [ext_resource type="PackedScene" path="res://assets/models/vegetacion/matorral_hojas.glb" id="20"]
+[ext_resource type="PackedScene" path="res://assets/models/vegetacion/palma_real.glb" id="21"]
+[ext_resource type="Texture2D" path="res://assets/textures/vegetacion/palma_real.png" id="22"]
+[ext_resource type="Texture2D" path="res://assets/textures/vegetacion/palma_real_nor.png" id="23"]
+[ext_resource type="Texture2D" path="res://assets/textures/vegetacion/impostor_palma_real.png" id="24"]
+[ext_resource type="PackedScene" path="res://assets/models/vegetacion/ceiba.glb" id="25"]
+[ext_resource type="PackedScene" path="res://assets/models/vegetacion/ceiba_hojas.glb" id="26"]
+[ext_resource type="Texture2D" path="res://assets/textures/vegetacion/ceiba.png" id="27"]
+[ext_resource type="Texture2D" path="res://assets/textures/vegetacion/ceiba_nor.png" id="28"]
+[ext_resource type="Texture2D" path="res://assets/textures/vegetacion/impostor_ceiba.png" id="29"]
+[ext_resource type="PackedScene" path="res://assets/models/vegetacion/almacigo.glb" id="30"]
+[ext_resource type="PackedScene" path="res://assets/models/vegetacion/almacigo_hojas.glb" id="31"]
+[ext_resource type="Texture2D" path="res://assets/textures/vegetacion/almacigo.png" id="32"]
+[ext_resource type="Texture2D" path="res://assets/textures/vegetacion/almacigo_nor.png" id="33"]
+[ext_resource type="Texture2D" path="res://assets/textures/vegetacion/impostor_almacigo.png" id="34"]
+[ext_resource type="PackedScene" path="res://assets/models/vegetacion/cactus.glb" id="35"]
+[ext_resource type="Texture2D" path="res://assets/textures/vegetacion/cactus.png" id="36"]
+[ext_resource type="Texture2D" path="res://assets/textures/vegetacion/cactus_nor.png" id="37"]
+[ext_resource type="Texture2D" path="res://assets/textures/vegetacion/impostor_cactus.png" id="38"]
+[ext_resource type="PackedScene" path="res://assets/models/vegetacion/maguey.glb" id="39"]
+[ext_resource type="Texture2D" path="res://assets/textures/vegetacion/maguey.png" id="40"]
+[ext_resource type="Texture2D" path="res://assets/textures/vegetacion/maguey_nor.png" id="41"]
+[ext_resource type="Texture2D" path="res://assets/textures/vegetacion/impostor_maguey.png" id="42"]
+[ext_resource type="PackedScene" path="res://assets/models/vegetacion/platano.glb" id="43"]
+[ext_resource type="Texture2D" path="res://assets/textures/vegetacion/platano.png" id="44"]
+[ext_resource type="Texture2D" path="res://assets/textures/vegetacion/platano_nor.png" id="45"]
+[ext_resource type="Texture2D" path="res://assets/textures/vegetacion/impostor_platano.png" id="46"]
+[ext_resource type="PackedScene" path="res://assets/models/vegetacion/cana.glb" id="47"]
+[ext_resource type="Texture2D" path="res://assets/textures/vegetacion/cana.png" id="48"]
+[ext_resource type="Texture2D" path="res://assets/textures/vegetacion/cana_nor.png" id="49"]
+[ext_resource type="Texture2D" path="res://assets/textures/vegetacion/impostor_cana.png" id="50"]
 
 [resource]
 script = ExtResource("1")
-modelos = Array[PackedScene]([ExtResource("2"), ExtResource("8"), ExtResource("9"), ExtResource("10")])
-modelos_hojas = Array[PackedScene]([null, ExtResource("18"), ExtResource("19"), ExtResource("20")])
-texturas = Array[Texture2D]([ExtResource("3"), ExtResource("11"), ExtResource("12"), ExtResource("13")])
-normales = Array[Texture2D]([ExtResource("14"), ExtResource("15"), ExtResource("16"), ExtResource("17")])
-impostores = Array[Texture2D]([ExtResource("4"), ExtResource("5"), ExtResource("6"), ExtResource("7")])
+modelos = Array[PackedScene]([ExtResource("2"), ExtResource("8"), ExtResource("9"), ExtResource("10"), ExtResource("21"), ExtResource("25"), ExtResource("30"), ExtResource("35"), ExtResource("39"), ExtResource("43"), ExtResource("47")])
+modelos_hojas = Array[PackedScene]([null, ExtResource("18"), ExtResource("19"), ExtResource("20"), null, ExtResource("26"), ExtResource("31"), null, null, null, null])
+texturas = Array[Texture2D]([ExtResource("3"), ExtResource("11"), ExtResource("12"), ExtResource("13"), ExtResource("22"), ExtResource("27"), ExtResource("32"), ExtResource("36"), ExtResource("40"), ExtResource("44"), ExtResource("48")])
+normales = Array[Texture2D]([ExtResource("14"), ExtResource("15"), ExtResource("16"), ExtResource("17"), ExtResource("23"), ExtResource("28"), ExtResource("33"), ExtResource("37"), ExtResource("41"), ExtResource("45"), ExtResource("49")])
+impostores = Array[Texture2D]([ExtResource("4"), ExtResource("5"), ExtResource("6"), ExtResource("7"), ExtResource("24"), ExtResource("29"), ExtResource("34"), ExtResource("38"), ExtResource("42"), ExtResource("46"), ExtResource("50")])
